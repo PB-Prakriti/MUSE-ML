@@ -1,7 +1,6 @@
 
 import os
 import io
-import html
 import random
 
 os.environ["KERAS_BACKEND"] = "torch"
@@ -76,35 +75,18 @@ h1, h2, h3, p, label {
     font-size: 18px;
 }
 
-.song-card {
-    background: rgba(255,255,255,0.10);
-    border: 1px solid rgba(255,255,255,0.18);
-    padding: 18px;
-    border-radius: 18px;
-    margin-bottom: 12px;
-    color: white;
-}
-
-.song-card b {
-    color: #ffffff;
-    font-size: 17px;
-}
-
-.song-card a {
-    color: #e9c8ff !important;
-    text-decoration: none;
-    font-weight: bold;
-}
-
-.song-card a:hover {
-    color: #ffffff !important;
-    text-decoration: underline;
-}
-
 .stButton button {
     background: #d9a8ff;
     color: #251333;
     border-radius: 25px;
+    font-weight: bold;
+    border: none;
+}
+
+.stLinkButton a {
+    background: #d9a8ff;
+    color: #251333 !important;
+    border-radius: 20px;
     font-weight: bold;
     border: none;
 }
@@ -469,48 +451,24 @@ def display_song_cards(songs):
 
     for song in songs:
 
-        safe_name = html.escape(
-            song["name"]
-        )
+        with st.container(border=True):
 
-        safe_artist = html.escape(
-            song["artist"]
-        )
+            st.markdown(
+                f"**{song['name']}**"
+            )
 
-        safe_album = html.escape(
-            song["album"]
-        )
+            st.write(
+                f"Artist: {song['artist']}"
+            )
 
-        safe_url = html.escape(
-            song["url"],
-            quote=True
-        )
+            st.caption(
+                f"Album: {song['album']}"
+            )
 
-        song_html = f"""
-        <div class="song-card">
-
-            <b>{safe_name}</b><br>
-
-            {safe_artist}<br>
-
-            {safe_album}<br>
-
-            <a href="{safe_url}"
-               target="_blank"
-               rel="noopener noreferrer">
-
-                Listen on Spotify ↗
-
-            </a>
-
-        </div>
-        """
-
-        # Important: render HTML, don't display it as text
-        st.markdown(
-            song_html,
-            unsafe_allow_html=True
-        )
+            st.link_button(
+                "Listen on Spotify ↗",
+                song["url"]
+            )
 
 
 # ==========================================
