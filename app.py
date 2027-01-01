@@ -8,10 +8,18 @@ import requests
 import joblib
 import random
 import html
+import io
 
-from PIL import Image
+from PIL import Image, ImageOps
 from keras.models import load_model
 from keras.applications.mobilenet_v2 import preprocess_input
+
+# Enable HEIC/HEIF phone photo support
+try:
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:
+    pass
 
 
 # ==========================================
@@ -110,6 +118,29 @@ except Exception as error:
     st.error("MUSE could not load its trained models.")
     st.exception(error)
     st.stop()
+
+
+# ==========================================
+# SAFE IMAGE READING
+# ==========================================
+
+def read_uploaded_image(uploaded_file):
+
+    if uploaded_file is None:
+        return None
+
+    image_bytes = uploaded_file.getvalue()
+
+    if not image_bytes:
+        raise ValueError("The selected photo is empty.")
+
+    image = Image.open(io.BytesIO(image_bytes))
+    image.load()
+
+    image = ImageOps.exif_transpose(image)
+    image = image.convert("RGB")
+
+    return image
 
 
 # ==========================================
@@ -234,9 +265,10 @@ st.write(
     "Upload a photo and let MUSE discover its musical personality."
 )
 
+# No file-type restriction: improves mobile file picker compatibility
 uploaded_image = st.file_uploader(
     "Drop your photo here 📸",
-    type=["jpg", "jpeg", "png"]
+    key="muse_photo_upload"
 )
 
 preference = st.text_input(
@@ -251,15 +283,26 @@ preference = st.text_input(
 
 image = None
 
-if uploaded_image:
+if uploaded_image is not None:
 
-    image = Image.open(uploaded_image).convert("RGB")
+    try:
 
-    st.image(
-        image,
-        caption="Your uploaded moment ✨",
-        width=450
-    )
+        image = read_uploaded_image(uploaded_image)
+
+        st.image(
+            image,
+            caption="Your uploaded moment ✨",
+            width=450
+        )
+
+    except Exception as error:
+
+        st.error(
+            "MUSE couldn't read this photo. "
+            "Try saving it as JPG or PNG and uploading again."
+        )
+
+        st.caption(f"Image reading detail: {error}")
 
 
 # ==========================================
@@ -270,7 +313,7 @@ if st.button("Find my soundtrack ✨"):
 
     if image is None:
 
-        st.warning("Please upload a photo first.")
+        st.warning("Please select a readable photo first.")
 
     else:
 
@@ -410,7 +453,6 @@ if "spotify_query" in st.session_state:
                     if st.button("Explore more songs 🎵"):
 
                         st.session_state["spotify_offset"] += 10
-
                         st.rerun()
 
                 else:
