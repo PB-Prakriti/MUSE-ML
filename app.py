@@ -1,12 +1,13 @@
+
 import os
 os.environ["KERAS_BACKEND"] = "torch"
 
 import streamlit as st
 import numpy as np
-import pandas as pd
 import requests
 import joblib
 import random
+import html
 
 from PIL import Image
 from keras.models import load_model
@@ -85,7 +86,7 @@ Your photos have a soundtrack. Let's find it.
 
 
 # ==========================================
-# LOAD TRAINED MODELS AND DATA
+# LOAD TRAINED MODELS
 # ==========================================
 
 @st.cache_resource
@@ -100,15 +101,11 @@ def load_assets():
         compile=False
     )
 
-    song_catalogue = pd.read_csv(
-        "MUSE_Song_Catalogue_Processed.csv"
-    )
-
-    return genre_model, mood_bundle, photo_model, song_catalogue
+    return genre_model, mood_bundle, photo_model
 
 
 try:
-    genre_model, mood_bundle, photo_model, song_catalogue = load_assets()
+    genre_model, mood_bundle, photo_model = load_assets()
 
 except Exception as error:
     st.error("MUSE could not load its trained models.")
@@ -126,9 +123,7 @@ def predict_photo(image):
     image = image.resize((160, 160))
 
     image_array = np.array(image, dtype=np.float32)
-
     image_array = np.expand_dims(image_array, axis=0)
-
     image_array = preprocess_input(image_array)
 
     class_names = [
@@ -192,7 +187,7 @@ def get_spotify_token(client_id, client_secret):
     return response.json()["access_token"]
 
 
-def search_spotify(query, token, limit=10):
+def search_spotify(query, token, limit=10, offset=0):
 
     response = requests.get(
         "https://api.spotify.com/v1/search",
@@ -202,7 +197,8 @@ def search_spotify(query, token, limit=10):
         params={
             "q": query,
             "type": "track",
-            "limit": limit,
+            "limit": min(limit, 10),
+            "offset": offset,
             "market": "IN"
         },
         timeout=20
@@ -210,11 +206,11 @@ def search_spotify(query, token, limit=10):
 
     response.raise_for_status()
 
-    tracks = response.json()["tracks"]["items"]
+    data = response.json()["tracks"]
 
     results = []
 
-    for track in tracks:
+    for track in data["items"]:
 
         results.append({
             "name": track["name"],
@@ -226,7 +222,7 @@ def search_spotify(query, token, limit=10):
             "url": track["external_urls"]["spotify"]
         })
 
-    return results
+    return results, data["total"]
 
 
 # ==========================================
@@ -278,7 +274,7 @@ if uploaded_image:
 
         st.write(f"**AI confidence:** {confidence:.2f}%")
 
-        # Spotify connection
+        # Spotify credentials
 
         client_id, client_secret = get_spotify_credentials()
 
@@ -298,6 +294,8 @@ if uploaded_image:
                     client_secret
                 )
 
+                # Build live Spotify search query
+
                 if preference.strip():
 
                     query = preference.strip()
@@ -310,9 +308,9 @@ if uploaded_image:
 
                     query = "dream pop acoustic indie"
 
-                with st.spinner("Finding your soundtrack..."):
+                with st.spinner("Finding your soundtrack on Spotify..."):
 
-                    recommendations = search_spotify(
+                    recommendations, total = search_spotify(
                         query,
                         token,
                         limit=10
@@ -322,14 +320,28 @@ if uploaded_image:
 
                 if recommendations:
 
+                    st.caption(
+                        f"Showing 10 or fewer live results "
+                        f"from {total:,} matching Spotify tracks."
+                    )
+
                     for song in recommendations:
+
+                        safe_name = html.escape(song["name"])
+                        safe_artist = html.escape(song["artist"])
+                        safe_album = html.escape(song["album"])
+                        safe_url = html.escape(
+                            song["url"],
+                            quote=True
+                        )
 
                         st.markdown(
                             f"""
                             <div class="song-card">
-                                <b>{song['name']}</b><br>
-                                {song['artist']}<br>
-                                <a href="{song['url']}" target="_blank">
+                                <b>{safe_name}</b><br>
+                                {safe_artist}<br>
+                                {safe_album}<br>
+                                <a href="{safe_url}" target="_blank">
                                     Listen on Spotify ↗
                                 </a>
                             </div>
@@ -337,9 +349,70 @@ if uploaded_image:
                             unsafe_allow_html=True
                         )
 
+                    # Explore more live results
+
+                    if total > 10:
+
+                        st.markdown("#### Discover more songs")
+
+                        next_offset = st.number_input(
+                            "Search result page",
+                            min_value=1,
+                            max_value=min(
+                                100,
+                                (total + 9) // 10
+                            ),
+                            value=1,
+                            step=1,
+                            key="spotify_page"
+                        )
+
+                        if st.button("Explore more songs 🎵"):
+
+                            with st.spinner("Searching Spotify..."):
+
+                                more_songs, _ = search_spotify(
+                                    query,
+                                    token,
+                                    limit=10,
+                                    offset=(next_offset - 1) * 10
+                                )
+
+                            if more_songs:
+
+                                for song in more_songs:
+
+                                    safe_name = html.escape(song["name"])
+                                    safe_artist = html.escape(song["artist"])
+                                    safe_album = html.escape(song["album"])
+                                    safe_url = html.escape(
+                                        song["url"],
+                                        quote=True
+                                    )
+
+                                    st.markdown(
+                                        f"""
+                                        <div class="song-card">
+                                            <b>{safe_name}</b><br>
+                                            {safe_artist}<br>
+                                            {safe_album}<br>
+                                            <a href="{safe_url}" target="_blank">
+                                                Listen on Spotify ↗
+                                            </a>
+                                        </div>
+                                        """,
+                                        unsafe_allow_html=True
+                                    )
+
+                            else:
+
+                                st.info("No more results found.")
+
                 else:
 
-                    st.info("No songs found. Try another preference.")
+                    st.info(
+                        "No songs found. Try another preference."
+                    )
 
             except Exception as error:
 
