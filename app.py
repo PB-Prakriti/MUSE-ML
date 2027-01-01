@@ -523,11 +523,13 @@ st.write(
 uploaded_image = st.file_uploader(
     "Choose a photo from your phone gallery 📸",
 
-    type=None,
+    type=["image/*"],
 
     accept_multiple_files=False,
 
-    key="muse_photo_upload_android_fix"
+    key="muse_photo_upload_android_fix",
+
+    help="Choose an image from your gallery or files. JPG, PNG, WebP and HEIC photos are supported."
 )
 
 image = None
