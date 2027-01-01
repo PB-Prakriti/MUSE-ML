@@ -27,6 +27,7 @@ PHOTO_PICKER_HTML = """
 <div class="muse-picker">
   <label for="muse-photo-input">Choose a photo from your gallery 📸</label>
   <input id="muse-photo-input" type="file" accept="image/*">
+  <button id="muse-photo-clear" type="button" hidden aria-label="Remove selected photo">✕</button>
   <p id="muse-photo-status">No photo selected.</p>
 </div>
 """
@@ -43,6 +44,13 @@ PHOTO_PICKER_CSS = """
 .muse-picker label { display:block; font-weight:650; margin-bottom:8px; }
 .muse-picker input { display:block; width:100%; color:#f4e8ff; font-size:14px; }
 .muse-picker p { color:#d8c2e8; font-size:13px; overflow-wrap:anywhere; }
+.muse-picker { position:relative; }
+#muse-photo-clear {
+  float:right; border:1px solid #d9a8ff; border-radius:50%;
+  width:30px; height:30px; background:#3a2452; color:#fff;
+  font-size:17px; line-height:1; cursor:pointer;
+}
+#muse-photo-clear[hidden] { display:none; }
 """
 
 PHOTO_PICKER_JS = """
@@ -50,8 +58,18 @@ export default function(component) {
   const { setStateValue, parentElement } = component;
   const input = parentElement.querySelector("#muse-photo-input");
   const status = parentElement.querySelector("#muse-photo-status");
+  const clear = parentElement.querySelector("#muse-photo-clear");
   if (!input || input.dataset.bound === "1") return;
   input.dataset.bound = "1";
+
+  const clearPhoto = () => {
+    input.value = "";
+    status.textContent = "No photo selected.";
+    clear.hidden = true;
+    setStateValue("photo", null);
+    setStateValue("photo_error", null);
+  };
+  clear.addEventListener("click", clearPhoto);
 
   input.addEventListener("change", async () => {
     const file = input.files && input.files[0];
@@ -87,6 +105,8 @@ export default function(component) {
       const base64 = String(dataUrl).split(",", 2)[1];
       if (!base64) throw new Error("The selected photo returned no data.");
       status.textContent = "Selected: " + outputName + " (" + (blob.size / 1048576).toFixed(2) + " MB)";
+      clear.hidden = false;
+      setStateValue("photo_error", null);
       setStateValue("photo", {
         name: outputName,
         mime: blob.type || file.type || "application/octet-stream",
