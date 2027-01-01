@@ -43,27 +43,55 @@
       return;
     }
     status.textContent = "Reading " + file.name + "…";
-    const reader = new FileReader();
-    reader.onload = function () {
-      const dataUrl = String(reader.result || "");
-      const comma = dataUrl.indexOf(",");
-      if (comma < 0) {
-        status.textContent = "Could not read this photo. Please try again.";
-        return;
-      }
-      const base64 = dataUrl.slice(comma + 1);
-      status.textContent = "Selected: " + file.name + " (" + (file.size / 1048576).toFixed(2) + " MB)";
-      send("streamlit:setComponentValue", {value: {
-        name: file.name,
-        mime: file.type || "application/octet-stream",
-        size: file.size,
-        data: base64
-      }});
+    // Decode and downsample in the browser before sending bytes through
+    // Streamlit's component channel. This avoids huge camera files overwhelming
+    // the mobile WebSocket while preserving enough detail for MUSE inference.
+    const sendBlob = function (blob, outputMime, outputName) {
+      const reader = new FileReader();
+      reader.onload = function () {
+        const dataUrl = String(reader.result || "");
+        const comma = dataUrl.indexOf(",");
+        if (comma < 0) {
+          status.textContent = "Could not read this photo. Please try again.";
+          return;
+        }
+        const base64 = dataUrl.slice(comma + 1);
+        status.textContent = "Photo ready: " + outputName + " (" + (blob.size / 1048576).toFixed(2) + " MB)";
+        send("streamlit:setComponentValue", {value: {
+          name: outputName,
+          mime: outputMime,
+          size: blob.size,
+          data: base64
+        }});
+      };
+      reader.onerror = function () {
+        status.textContent = "Browser couldn't read this photo. Please try another.";
+      };
+      reader.readAsDataURL(blob);
     };
-    reader.onerror = function () {
-      status.textContent = "Browser couldn't read this photo. Please try another.";
-    };
-    reader.readAsDataURL(file);
+    if (window.createImageBitmap && /^image\\/(jpeg|png|webp)$/i.test(file.type)) {
+      createImageBitmap(file).then(function (bitmap) {
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close && bitmap.close();
+        canvas.toBlob(function (blob) {
+          if (blob) {
+            sendBlob(blob, "image/jpeg", file.name.replace(/\\.[^.]+$/, "") + ".jpg");
+          } else {
+            sendBlob(file, file.type, file.name);
+          }
+        }, "image/jpeg", 0.88);
+      }).catch(function () {
+        sendBlob(file, file.type, file.name);
+      });
+    } else {
+      sendBlob(file, file.type, file.name);
+    }
   });
 })();
 </script>
