@@ -14,7 +14,7 @@ from PIL import Image, ImageOps
 from keras.models import load_model
 from keras.applications.mobilenet_v2 import preprocess_input
 
-# Enable HEIC/HEIF phone photo support
+# HEIC/HEIF support for mobile photos
 try:
     from pillow_heif import register_heif_opener
     register_heif_opener()
@@ -121,24 +121,27 @@ except Exception as error:
 
 
 # ==========================================
-# SAFE IMAGE READING
+# IMAGE READING AND AUTOMATIC RESIZING
 # ==========================================
 
 def read_uploaded_image(uploaded_file):
 
-    if uploaded_file is None:
-        return None
-
     image_bytes = uploaded_file.getvalue()
 
     if not image_bytes:
-        raise ValueError("The selected photo is empty.")
+        raise ValueError("The uploaded photo is empty.")
 
     image = Image.open(io.BytesIO(image_bytes))
     image.load()
 
     image = ImageOps.exif_transpose(image)
     image = image.convert("RGB")
+
+    # Automatically resize high-resolution phone photos
+    image.thumbnail(
+        (2000, 2000),
+        Image.Resampling.LANCZOS
+    )
 
     return image
 
@@ -265,7 +268,6 @@ st.write(
     "Upload a photo and let MUSE discover its musical personality."
 )
 
-# No file-type restriction: improves mobile file picker compatibility
 uploaded_image = st.file_uploader(
     "Drop your photo here 📸",
     key="muse_photo_upload"
@@ -295,14 +297,12 @@ if uploaded_image is not None:
             width=450
         )
 
-    except Exception as error:
+    except Exception:
 
         st.error(
             "MUSE couldn't read this photo. "
-            "Try saving it as JPG or PNG and uploading again."
+            "Please try uploading it as JPG or PNG."
         )
-
-        st.caption(f"Image reading detail: {error}")
 
 
 # ==========================================
