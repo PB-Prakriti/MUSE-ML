@@ -527,7 +527,7 @@ uploaded_image = st.file_uploader(
 
     accept_multiple_files=False,
 
-    key="muse_photo_upload"
+    key="muse_photo_upload_android_fix"
 )
 
 image = None
