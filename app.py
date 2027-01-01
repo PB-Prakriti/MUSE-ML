@@ -93,7 +93,6 @@ Your photos have a soundtrack. Let's find it.
 def load_assets():
 
     genre_model = joblib.load("MUSE_Genre_Model.joblib")
-
     mood_bundle = joblib.load("MUSE_Mood_Model.joblib")
 
     photo_model = load_model(
@@ -247,191 +246,183 @@ preference = st.text_input(
 
 
 # ==========================================
-# PHOTO UPLOAD AND RECOMMENDATIONS
+# FIND SOUNDTRACK
 # ==========================================
 
-if uploaded_image:
+if st.button("Find my soundtrack ✨"):
 
-    image = Image.open(uploaded_image)
+    if not uploaded_image:
 
-    st.image(
-        image,
-        caption="Your uploaded moment ✨",
-        width=450
+        st.warning("Please upload a photo first.")
+
+    else:
+
+        try:
+
+            image = Image.open(uploaded_image)
+
+            with st.spinner("Reading your photo's vibe..."):
+
+                scene, vibe, confidence = predict_photo(image)
+
+            st.session_state["muse_scene"] = scene
+            st.session_state["muse_vibe"] = vibe
+            st.session_state["muse_confidence"] = confidence
+
+            if preference.strip():
+
+                query = preference.strip()
+
+            elif vibe == "Urban":
+
+                query = "indie pop alternative hip hop"
+
+            else:
+
+                query = "dream pop acoustic indie"
+
+            st.session_state["spotify_query"] = query
+            st.session_state["spotify_offset"] = 0
+
+            st.session_state["muse_caption"] = random.choice([
+                "Somewhere between a moment and a memory. ✨",
+                "The vibe speaks louder than words. 🪩",
+                "A little lost in my own soundtrack. 🎧",
+                "Main character energy, always. 💜",
+                "If this moment had a sound, this would be it. 🌙"
+            ])
+
+        except Exception as error:
+
+            st.error("Could not process your photo.")
+            st.exception(error)
+
+
+# ==========================================
+# PHOTO PERSONALITY
+# ==========================================
+
+if "muse_scene" in st.session_state:
+
+    st.markdown("### Your photo's personality")
+
+    st.success(
+        f"Detected scene: "
+        f"{st.session_state['muse_scene'].title()}"
     )
 
-    if st.button("Find my soundtrack ✨"):
+    st.write(
+        f"**Photo vibe:** {st.session_state['muse_vibe']}"
+    )
 
-        with st.spinner("Reading your photo's vibe..."):
+    st.write(
+        f"**AI confidence:** "
+        f"{st.session_state['muse_confidence']:.2f}%"
+    )
 
-            scene, vibe, confidence = predict_photo(image)
 
-        st.markdown("### Your photo's personality")
+# ==========================================
+# LIVE SPOTIFY RESULTS
+# ==========================================
 
-        st.success(f"Detected scene: {scene.title()}")
+if "spotify_query" in st.session_state:
 
-        st.write(f"**Photo vibe:** {vibe}")
+    client_id, client_secret = get_spotify_credentials()
 
-        st.write(f"**AI confidence:** {confidence:.2f}%")
+    if not client_id or not client_secret:
 
-        # Spotify credentials
+        st.warning("Spotify credentials are missing.")
 
-        client_id, client_secret = get_spotify_credentials()
+    else:
 
-        if not client_id or not client_secret:
+        try:
 
-            st.warning(
-                "Spotify credentials are missing. "
-                "Add them under Streamlit Secrets."
+            token = get_spotify_token(
+                client_id,
+                client_secret
             )
 
-        else:
+            query = st.session_state["spotify_query"]
+            offset = st.session_state["spotify_offset"]
 
-            try:
+            with st.spinner("Searching Spotify live..."):
 
-                token = get_spotify_token(
-                    client_id,
-                    client_secret
+                recommendations, total = search_spotify(
+                    query,
+                    token,
+                    limit=10,
+                    offset=offset
                 )
 
-                # Build live Spotify search query
+            st.markdown("### Your soundtrack 🎧")
 
-                if preference.strip():
+            if recommendations:
 
-                    query = preference.strip()
+                st.caption(
+                    f"Showing results {offset + 1}–"
+                    f"{offset + len(recommendations)} "
+                    f"from {total:,} matching tracks."
+                )
 
-                elif vibe == "Urban":
+                for song in recommendations:
 
-                    query = "indie pop alternative hip hop"
-
-                else:
-
-                    query = "dream pop acoustic indie"
-
-                with st.spinner("Finding your soundtrack on Spotify..."):
-
-                    recommendations, total = search_spotify(
-                        query,
-                        token,
-                        limit=10
+                    safe_name = html.escape(song["name"])
+                    safe_artist = html.escape(song["artist"])
+                    safe_album = html.escape(song["album"])
+                    safe_url = html.escape(
+                        song["url"],
+                        quote=True
                     )
 
-                st.markdown("### Your soundtrack 🎧")
-
-                if recommendations:
-
-                    st.caption(
-                        f"Showing 10 or fewer live results "
-                        f"from {total:,} matching Spotify tracks."
+                    st.markdown(
+                        f"""
+                        <div class="song-card">
+                            <b>{safe_name}</b><br>
+                            {safe_artist}<br>
+                            {safe_album}<br>
+                            <a href="{safe_url}" target="_blank">
+                                Listen on Spotify ↗
+                            </a>
+                        </div>
+                        """,
+                        unsafe_allow_html=True
                     )
 
-                    for song in recommendations:
+                # EXPLORE MORE SONGS
 
-                        safe_name = html.escape(song["name"])
-                        safe_artist = html.escape(song["artist"])
-                        safe_album = html.escape(song["album"])
-                        safe_url = html.escape(
-                            song["url"],
-                            quote=True
-                        )
+                if offset + 10 < total and offset + 10 < 1000:
 
-                        st.markdown(
-                            f"""
-                            <div class="song-card">
-                                <b>{safe_name}</b><br>
-                                {safe_artist}<br>
-                                {safe_album}<br>
-                                <a href="{safe_url}" target="_blank">
-                                    Listen on Spotify ↗
-                                </a>
-                            </div>
-                            """,
-                            unsafe_allow_html=True
-                        )
+                    if st.button("Explore more songs 🎵"):
 
-                    # Explore more live results
+                        st.session_state["spotify_offset"] += 10
 
-                    if total > 10:
-
-                        st.markdown("#### Discover more songs")
-
-                        next_offset = st.number_input(
-                            "Search result page",
-                            min_value=1,
-                            max_value=min(
-                                100,
-                                (total + 9) // 10
-                            ),
-                            value=1,
-                            step=1,
-                            key="spotify_page"
-                        )
-
-                        if st.button("Explore more songs 🎵"):
-
-                            with st.spinner("Searching Spotify..."):
-
-                                more_songs, _ = search_spotify(
-                                    query,
-                                    token,
-                                    limit=10,
-                                    offset=(next_offset - 1) * 10
-                                )
-
-                            if more_songs:
-
-                                for song in more_songs:
-
-                                    safe_name = html.escape(song["name"])
-                                    safe_artist = html.escape(song["artist"])
-                                    safe_album = html.escape(song["album"])
-                                    safe_url = html.escape(
-                                        song["url"],
-                                        quote=True
-                                    )
-
-                                    st.markdown(
-                                        f"""
-                                        <div class="song-card">
-                                            <b>{safe_name}</b><br>
-                                            {safe_artist}<br>
-                                            {safe_album}<br>
-                                            <a href="{safe_url}" target="_blank">
-                                                Listen on Spotify ↗
-                                            </a>
-                                        </div>
-                                        """,
-                                        unsafe_allow_html=True
-                                    )
-
-                            else:
-
-                                st.info("No more results found.")
+                        st.rerun()
 
                 else:
 
                     st.info(
-                        "No songs found. Try another preference."
+                        "You've reached the available search results."
                     )
 
-            except Exception as error:
+            else:
 
-                st.error("Spotify connection failed.")
-                st.exception(error)
+                st.info("No songs found. Try another preference.")
 
-        # Instagram captions
+        except Exception as error:
 
-        st.markdown("### Instagram caption ideas 📸")
+            st.error("Spotify connection failed.")
+            st.exception(error)
 
-        captions = [
-            "Somewhere between a moment and a memory. ✨",
-            "The vibe speaks louder than words. 🪩",
-            "A little lost in my own soundtrack. 🎧",
-            "Main character energy, always. 💜",
-            "If this moment had a sound, this would be it. 🌙"
-        ]
 
-        st.info(random.choice(captions))
+# ==========================================
+# INSTAGRAM CAPTIONS
+# ==========================================
+
+if "muse_caption" in st.session_state:
+
+    st.markdown("### Instagram caption ideas 📸")
+
+    st.info(st.session_state["muse_caption"])
 
 
 # ==========================================
