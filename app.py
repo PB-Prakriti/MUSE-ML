@@ -8,7 +8,6 @@ import warnings
 os.environ["KERAS_BACKEND"] = "torch"
 
 import streamlit as st
-import streamlit.components.v1 as components
 import numpy as np
 import requests
 import joblib
@@ -21,17 +20,96 @@ from keras.applications.mobilenet_v2 import preprocess_input
 
 
 # ==========================================
-# MOBILE-FRIENDLY PHOTO PICKER
+# MOBILE-FRIENDLY PHOTO PICKER (STREAMLIT COMPONENT V2)
 # ==========================================
 
-muse_upload_component = components.declare_component(
-    "muse_upload_component",
-    path=os.path.join(os.path.dirname(__file__), "muse_upload_component")
+PHOTO_PICKER_HTML = """
+<div class="muse-picker">
+  <label for="muse-photo-input">Choose a photo from your gallery 📸</label>
+  <input id="muse-photo-input" type="file" accept="image/*">
+  <p id="muse-photo-status">No photo selected.</p>
+</div>
+"""
+
+PHOTO_PICKER_CSS = """
+.muse-picker {
+  border: 1px dashed #c9a4e8;
+  border-radius: 14px;
+  padding: 14px;
+  background: rgba(255,255,255,.06);
+  color: #f4e8ff;
+  font-family: sans-serif;
+}
+.muse-picker label { display:block; font-weight:650; margin-bottom:8px; }
+.muse-picker input { display:block; width:100%; color:#f4e8ff; font-size:14px; }
+.muse-picker p { color:#d8c2e8; font-size:13px; overflow-wrap:anywhere; }
+"""
+
+PHOTO_PICKER_JS = """
+export default function(component) {
+  const { setStateValue, parentElement } = component;
+  const input = parentElement.querySelector("#muse-photo-input");
+  const status = parentElement.querySelector("#muse-photo-status");
+  if (!input || input.dataset.bound === "1") return;
+  input.dataset.bound = "1";
+
+  input.addEventListener("change", async () => {
+    const file = input.files && input.files[0];
+    if (!file) {
+      status.textContent = "No photo selected.";
+      return;
+    }
+    status.textContent = "Reading " + (file.name || "photo") + "…";
+    try {
+      let blob = file;
+      let outputName = file.name || "muse-photo";
+      // Resize common camera formats before transfer to keep mobile payloads small.
+      if (window.createImageBitmap && /^image\\/(jpeg|png|webp)$/i.test(file.type)) {
+        try {
+          const bitmap = await createImageBitmap(file);
+          const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          bitmap.close && bitmap.close();
+          blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.88));
+          if (!blob) blob = file;
+          else outputName = outputName.replace(/\\.[^.]+$/, "") + ".jpg";
+        } catch (_) { blob = file; }
+      }
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Browser could not read the selected photo."));
+        reader.readAsDataURL(blob);
+      });
+      const base64 = String(dataUrl).split(",", 2)[1];
+      if (!base64) throw new Error("The selected photo returned no data.");
+      status.textContent = "Selected: " + outputName + " (" + (blob.size / 1048576).toFixed(2) + " MB)";
+      setStateValue("photo", {
+        name: outputName,
+        mime: blob.type || file.type || "application/octet-stream",
+        data: base64
+      });
+    } catch (error) {
+      status.textContent = error.message || "Could not read this photo.";
+      setStateValue("photo_error", String(error));
+    }
+  });
+}
+"""
+
+muse_photo_picker = st.components.v2.component(
+    "muse_photo_picker_v2",
+    html=PHOTO_PICKER_HTML,
+    css=PHOTO_PICKER_CSS,
+    js=PHOTO_PICKER_JS,
 )
 
 
 class BrowserUploadedImage:
-    """Small UploadedFile-compatible wrapper for the custom browser picker."""
+    """UploadedFile-compatible wrapper for the native browser picker."""
 
     def __init__(self, payload):
         self.name = payload["name"]
@@ -545,15 +623,21 @@ st.write(
     "Upload a photo and let MUSE discover its musical personality."
 )
 
-upload_payload = muse_upload_component(key="muse_native_photo_picker")
+photo_picker_result = muse_photo_picker(
+    key="muse_photo_picker_v2",
+    on_photo_change=lambda: None,
+)
 
 uploaded_image = None
+upload_payload = getattr(photo_picker_result, "photo", None)
 if isinstance(upload_payload, dict) and upload_payload.get("data"):
     try:
         uploaded_image = BrowserUploadedImage(upload_payload)
     except Exception as error:
         st.error("MUSE couldn't receive that photo. Please choose it again.")
         st.caption(str(error))
+elif getattr(photo_picker_result, "photo_error", None):
+    st.error(photo_picker_result.photo_error)
 
 image = None
 
