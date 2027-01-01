@@ -25,10 +25,14 @@ from keras.applications.mobilenet_v2 import preprocess_input
 register_heif_opener()
 
 MAX_IMAGE_SIZE = (1280, 1280)
-MAX_UPLOAD_MB = 50
-MAX_IMAGE_PIXELS = 150_000_000
+# Streamlit Cloud and the hosting proxy still impose an overall request limit.
+# This is a generous application-level limit for full-resolution camera photos.
+MAX_UPLOAD_MB = 200
 
-Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+# Accept high-resolution camera images; resize them before model inference.
+# The upload-size limit above remains the practical safeguard against oversized files.
+MAX_IMAGE_PIXELS = None
+Image.MAX_IMAGE_PIXELS = None
 ImageFile.LOAD_TRUNCATED_IMAGES = False
 
 
@@ -196,20 +200,16 @@ def read_uploaded_image(uploaded_file):
                         "Invalid image dimensions."
                     )
 
-                if width * height > MAX_IMAGE_PIXELS:
-                    raise ValueError(
-                        "This image exceeds MUSE's safe processing limit. "
-                        "Please choose a smaller version."
-                    )
-
-                # Reduce JPEG decoding dimensions where supported.
+                # Do not reject a supported photo just because its pixel count
+                # is high. Downsample JPEGs during decoding where Pillow supports it.
                 if image_format == "JPEG":
                     source.draft(
                         "RGB",
                         MAX_IMAGE_SIZE
                     )
 
-                # Resize while maintaining aspect ratio.
+                # Resize to the model-ready working size before inference.
+                # JPEG draft() above avoids fully decoding many very large JPEGs.
                 source.thumbnail(
                     MAX_IMAGE_SIZE,
                     Image.Resampling.LANCZOS,
