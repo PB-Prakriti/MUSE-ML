@@ -1,11 +1,9 @@
-
-streamlit==1.52.0
+gradio==5.49.1
 numpy==1.26.4
-pandas
-Pillow
 requests
 joblib
-scikit-learn
+Pillow
+pillow-heif
 keras==3.15.1
 torch
-pillow-heif
+scikit-learn
