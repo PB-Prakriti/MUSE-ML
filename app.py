@@ -3,7 +3,6 @@ import os
 import io
 import html
 import random
-import warnings
 
 os.environ["KERAS_BACKEND"] = "torch"
 
@@ -12,14 +11,9 @@ import numpy as np
 import requests
 import joblib
 
-from PIL import (
-    Image,
-    ImageOps,
-    ImageFile,
-    UnidentifiedImageError
-)
-
+from PIL import Image, ImageOps, ImageFile
 from pillow_heif import register_heif_opener
+
 from keras.models import load_model
 from keras.applications.mobilenet_v2 import preprocess_input
 
@@ -30,13 +24,9 @@ from keras.applications.mobilenet_v2 import preprocess_input
 
 register_heif_opener()
 
-# Maximum dimensions before ML processing
 MAX_IMAGE_SIZE = (1600, 1600)
 
-# Protect against extremely large or malicious images
 Image.MAX_IMAGE_PIXELS = 150_000_000
-
-# Do not silently accept incomplete images
 ImageFile.LOAD_TRUNCATED_IMAGES = False
 
 
@@ -92,12 +82,23 @@ h1, h2, h3, p, label {
     padding: 18px;
     border-radius: 18px;
     margin-bottom: 12px;
+    color: white;
+}
+
+.song-card b {
+    color: #ffffff;
+    font-size: 17px;
 }
 
 .song-card a {
-    color: #e9c8ff;
+    color: #e9c8ff !important;
     text-decoration: none;
     font-weight: bold;
+}
+
+.song-card a:hover {
+    color: #ffffff !important;
+    text-decoration: underline;
 }
 
 .stButton button {
@@ -172,15 +173,11 @@ def read_uploaded_image(uploaded_file):
 
     try:
 
-        # Open without immediately decoding the full image
         image = Image.open(image_file)
 
-        # Store original image information
         original_format = image.format
-        original_size = image.size
 
-        # Ask JPEG decoder to use a smaller resolution
-        # BEFORE decoding the entire image.
+        # Decoder-level resizing for JPEG images
         if original_format == "JPEG":
 
             image.draft(
@@ -188,25 +185,22 @@ def read_uploaded_image(uploaded_file):
                 MAX_IMAGE_SIZE
             )
 
-        # Resize before explicitly calling load().
-        # Pillow can use decoder-level draft resizing
-        # for formats that support it.
+        # Reduce image dimensions
         image.thumbnail(
             MAX_IMAGE_SIZE,
             Image.Resampling.LANCZOS,
             reducing_gap=2.0
         )
 
-        # Decode the resized image
         image.load()
 
-        # Correct Samsung camera orientation
+        # Correct camera orientation
         image = ImageOps.exif_transpose(image)
 
-        # Convert to standard RGB
+        # Convert to model-compatible RGB
         image = image.convert("RGB")
 
-        # Final safety resize
+        # Final dimension check
         image.thumbnail(
             MAX_IMAGE_SIZE,
             Image.Resampling.LANCZOS
@@ -221,8 +215,8 @@ def read_uploaded_image(uploaded_file):
 
         raise ValueError(
             "Unable to process this photo. "
-            "Please try another JPG, JPEG, PNG, WEBP, "
-            "HEIC or HEIF image."
+            "Please upload a valid JPG, JPEG, PNG, "
+            "WEBP, HEIC or HEIF image."
         ) from error
 
     finally:
@@ -236,7 +230,6 @@ def read_uploaded_image(uploaded_file):
 
 def predict_photo(image):
 
-    # Model requires 160 x 160 RGB input
     image = image.convert("RGB")
 
     image = image.resize(
@@ -290,7 +283,7 @@ def predict_photo(image):
 
 
 # ==========================================
-# SPOTIFY CONNECTION
+# SPOTIFY AUTHENTICATION
 # ==========================================
 
 def get_spotify_credentials():
@@ -307,28 +300,58 @@ def get_spotify_credentials():
 
         client_secret = os.getenv("SPOTIFY_CLIENT_SECRET")
 
-    return client_id, client_secret
+    if not client_id or not client_secret:
+
+        raise ValueError(
+            "Spotify credentials are missing. "
+            "Check Streamlit Secrets."
+        )
+
+    return client_id.strip(), client_secret.strip()
 
 
-@st.cache_data(ttl=3500)
+@st.cache_data(ttl=3300)
 def get_spotify_token(client_id, client_secret):
 
     response = requests.post(
         "https://accounts.spotify.com/api/token",
+
         data={
             "grant_type": "client_credentials"
         },
+
         auth=(
             client_id,
             client_secret
         ),
+
         timeout=20
     )
 
-    response.raise_for_status()
+    if response.status_code != 200:
 
-    return response.json()["access_token"]
+        raise RuntimeError(
+            f"Spotify authentication failed "
+            f"({response.status_code}): "
+            f"{response.text[:400]}"
+        )
 
+    token_data = response.json()
+
+    access_token = token_data.get("access_token")
+
+    if not access_token:
+
+        raise RuntimeError(
+            "Spotify did not return an access token."
+        )
+
+    return access_token
+
+
+# ==========================================
+# LIVE SPOTIFY SEARCH
+# ==========================================
 
 def search_spotify(
     query,
@@ -337,48 +360,157 @@ def search_spotify(
     offset=0
 ):
 
+    if not query or not query.strip():
+
+        raise ValueError(
+            "Please enter a song, artist, genre or mood."
+        )
+
     response = requests.get(
         "https://api.spotify.com/v1/search",
 
         headers={
-            "Authorization": f"Bearer {token}"
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json"
         },
 
         params={
-            "q": query,
+            "q": query.strip(),
             "type": "track",
             "limit": min(limit, 10),
             "offset": offset,
             "market": "IN"
         },
 
-        timeout=20
+        timeout=25
     )
 
-    response.raise_for_status()
+    # Refresh token if expired
+    if response.status_code == 401:
 
-    data = response.json()["tracks"]
+        get_spotify_token.clear()
+
+        client_id, client_secret = get_spotify_credentials()
+
+        token = get_spotify_token(
+            client_id,
+            client_secret
+        )
+
+        response = requests.get(
+            "https://api.spotify.com/v1/search",
+
+            headers={
+                "Authorization": f"Bearer {token}"
+            },
+
+            params={
+                "q": query.strip(),
+                "type": "track",
+                "limit": min(limit, 10),
+                "offset": offset,
+                "market": "IN"
+            },
+
+            timeout=25
+        )
+
+    if response.status_code != 200:
+
+        raise RuntimeError(
+            f"Spotify search failed "
+            f"({response.status_code}): "
+            f"{response.text[:400]}"
+        )
+
+    data = response.json()
+
+    tracks = data.get("tracks", {})
 
     results = []
 
-    for track in data["items"]:
+    for track in tracks.get("items", []):
+
+        spotify_url = track.get(
+            "external_urls", {}
+        ).get("spotify")
+
+        if not spotify_url:
+            continue
 
         results.append({
 
-            "name": track["name"],
+            "name": track.get(
+                "name",
+                "Unknown"
+            ),
 
             "artist": ", ".join(
                 artist["name"]
-                for artist in track["artists"]
+                for artist in track.get("artists", [])
             ),
 
-            "album": track["album"]["name"],
+            "album": track.get(
+                "album", {}
+            ).get("name", "Unknown"),
 
-            "url": track["external_urls"]["spotify"]
+            "url": spotify_url
 
         })
 
-    return results, data["total"]
+    return results, tracks.get("total", 0)
+
+
+# ==========================================
+# SPOTIFY SONG CARD DISPLAY
+# ==========================================
+
+def display_song_cards(songs):
+
+    for song in songs:
+
+        safe_name = html.escape(
+            song["name"]
+        )
+
+        safe_artist = html.escape(
+            song["artist"]
+        )
+
+        safe_album = html.escape(
+            song["album"]
+        )
+
+        safe_url = html.escape(
+            song["url"],
+            quote=True
+        )
+
+        song_html = f"""
+        <div class="song-card">
+
+            <b>{safe_name}</b><br>
+
+            {safe_artist}<br>
+
+            {safe_album}<br>
+
+            <a href="{safe_url}"
+               target="_blank"
+               rel="noopener noreferrer">
+
+                Listen on Spotify ↗
+
+            </a>
+
+        </div>
+        """
+
+        # Important: render HTML, don't display it as text
+        st.markdown(
+            song_html,
+            unsafe_allow_html=True
+        )
 
 
 # ==========================================
@@ -393,11 +525,8 @@ st.write(
 
 uploaded_image = st.file_uploader(
     "Choose your photo 📸",
-
     type=None,
-
     accept_multiple_files=False,
-
     key="muse_photo_upload"
 )
 
@@ -548,126 +677,72 @@ if "muse_scene" in st.session_state:
 
 if "spotify_query" in st.session_state:
 
-    client_id, client_secret = get_spotify_credentials()
+    try:
 
-    if not client_id or not client_secret:
+        client_id, client_secret = get_spotify_credentials()
 
-        st.warning(
-            "Spotify credentials are missing."
+        token = get_spotify_token(
+            client_id,
+            client_secret
         )
 
-    else:
+        query = st.session_state["spotify_query"]
 
-        try:
+        offset = st.session_state["spotify_offset"]
 
-            token = get_spotify_token(
-                client_id,
-                client_secret
+        with st.spinner("Searching Spotify live..."):
+
+            recommendations, total = search_spotify(
+                query,
+                token,
+                limit=10,
+                offset=offset
             )
 
-            query = st.session_state[
-                "spotify_query"
-            ]
+        st.markdown("### Your soundtrack 🎧")
 
-            offset = st.session_state[
-                "spotify_offset"
-            ]
+        st.caption(
+            f"Search: {query}"
+        )
 
-            with st.spinner(
-                "Searching Spotify live..."
+        if recommendations:
+
+            st.caption(
+                f"Showing results {offset + 1}–"
+                f"{offset + len(recommendations)} "
+                f"from {total:,} matching tracks."
+            )
+
+            display_song_cards(recommendations)
+
+            if (
+                offset + 10 < total
+                and offset + 10 < 1000
             ):
 
-                recommendations, total = search_spotify(
-                    query,
-                    token,
-                    limit=10,
-                    offset=offset
-                )
+                if st.button("Explore more songs 🎵"):
 
-            st.markdown(
-                "### Your soundtrack 🎧"
-            )
+                    st.session_state["spotify_offset"] += 10
 
-            if recommendations:
-
-                st.caption(
-                    f"Showing results {offset + 1}–"
-                    f"{offset + len(recommendations)} "
-                    f"from {total:,} matching tracks."
-                )
-
-                for song in recommendations:
-
-                    safe_name = html.escape(
-                        song["name"]
-                    )
-
-                    safe_artist = html.escape(
-                        song["artist"]
-                    )
-
-                    safe_album = html.escape(
-                        song["album"]
-                    )
-
-                    safe_url = html.escape(
-                        song["url"],
-                        quote=True
-                    )
-
-                    st.markdown(
-                        f"""
-                        <div class="song-card">
-
-                            <b>{safe_name}</b><br>
-
-                            {safe_artist}<br>
-
-                            {safe_album}<br>
-
-                            <a href="{safe_url}" target="_blank">
-                                Listen on Spotify ↗
-                            </a>
-
-                        </div>
-                        """,
-                        unsafe_allow_html=True
-                    )
-
-                if (
-                    offset + 10 < total
-                    and offset + 10 < 1000
-                ):
-
-                    if st.button(
-                        "Explore more songs 🎵"
-                    ):
-
-                        st.session_state[
-                            "spotify_offset"
-                        ] += 10
-
-                        st.rerun()
-
-                else:
-
-                    st.info(
-                        "You've reached the available search results."
-                    )
+                    st.rerun()
 
             else:
 
                 st.info(
-                    "No songs found. Try another preference."
+                    "You've reached the available search results."
                 )
 
-        except Exception as error:
+        else:
 
-            st.error(
-                "Spotify connection failed."
+            st.info(
+                "No songs found. Try another preference."
             )
 
-            st.exception(error)
+    except Exception as error:
+
+        st.error("Spotify integration error.")
+
+        st.code(str(error))
 
 
 # ==========================================
