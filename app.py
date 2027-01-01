@@ -523,7 +523,7 @@ st.write(
 uploaded_image = st.file_uploader(
     "Choose a photo from your phone gallery 📸",
 
-    type=["image/*"],
+    type=["jpg", "jpeg", "png", "webp", "heic", "heif"],
 
     accept_multiple_files=False,
 
