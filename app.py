@@ -625,7 +625,6 @@ st.write(
 
 photo_picker_result = muse_photo_picker(
     key="muse_photo_picker_v2",
-    on_photo_change=lambda: None,
 )
 
 uploaded_image = None
