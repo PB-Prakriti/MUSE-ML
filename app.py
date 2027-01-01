@@ -26,7 +26,7 @@ register_heif_opener()
 
 MAX_IMAGE_SIZE = (1280, 1280)
 MAX_UPLOAD_MB = 50
-MAX_IMAGE_PIXELS = 100_000_000
+MAX_IMAGE_PIXELS = 150_000_000
 
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 ImageFile.LOAD_TRUNCATED_IMAGES = False
@@ -141,7 +141,7 @@ except Exception as error:
 
 
 # ==========================================
-# OPTIMISED PHONE PHOTO PROCESSING
+# UNIVERSAL PHOTO PROCESSING
 # ==========================================
 
 def read_uploaded_image(uploaded_file):
@@ -155,10 +155,8 @@ def read_uploaded_image(uploaded_file):
         raise ValueError("The selected photo is empty.")
 
     if len(image_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
-
         raise ValueError(
-            "Photo is too large. "
-            "Please choose a photo under 50 MB."
+            f"Photo exceeds the {MAX_UPLOAD_MB} MB upload limit."
         )
 
     image_file = io.BytesIO(image_bytes)
@@ -187,7 +185,6 @@ def read_uploaded_image(uploaded_file):
                 }
 
                 if image_format not in supported_formats:
-
                     raise ValueError(
                         f"Unsupported image format: {image_format}"
                     )
@@ -195,27 +192,24 @@ def read_uploaded_image(uploaded_file):
                 width, height = source.size
 
                 if width <= 0 or height <= 0:
-
                     raise ValueError(
                         "Invalid image dimensions."
                     )
 
                 if width * height > MAX_IMAGE_PIXELS:
-
                     raise ValueError(
-                        "This photo has too many pixels "
-                        "to process safely."
+                        "This image exceeds MUSE's safe processing limit. "
+                        "Please choose a smaller version."
                     )
 
-                # JPEG decoder-level resizing
+                # Reduce JPEG decoding dimensions where supported.
                 if image_format == "JPEG":
-
                     source.draft(
                         "RGB",
                         MAX_IMAGE_SIZE
                     )
 
-                # Resize while maintaining aspect ratio
+                # Resize while maintaining aspect ratio.
                 source.thumbnail(
                     MAX_IMAGE_SIZE,
                     Image.Resampling.LANCZOS,
@@ -224,20 +218,19 @@ def read_uploaded_image(uploaded_file):
 
                 source.load()
 
-                # Correct camera orientation
+                # Correct camera orientation.
                 image = ImageOps.exif_transpose(source)
 
-                # Standard RGB conversion
+                # Standardise colour mode.
                 image = image.convert("RGB")
 
-                # Final dimension check
+                # Final dimension check.
                 image.thumbnail(
                     MAX_IMAGE_SIZE,
                     Image.Resampling.LANCZOS
                 )
 
-                if image.width == 0 or image.height == 0:
-
+                if image.width <= 0 or image.height <= 0:
                     raise ValueError(
                         "Invalid processed image."
                     )
@@ -585,7 +578,7 @@ if uploaded_image is not None:
             "MUSE couldn't process this photo."
         )
 
-        st.exception(error)
+        st.error(str(error))
 
 else:
 
@@ -664,7 +657,7 @@ if st.button("Find my soundtrack ✨"):
         except Exception as error:
 
             st.error("Could not process your photo.")
-            st.exception(error)
+            st.error(str(error))
 
 
 # ==========================================
