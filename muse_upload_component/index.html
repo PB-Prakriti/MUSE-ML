@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: transparent; }
+  .wrap { border: 1px dashed #c9a4e8; border-radius: 14px; padding: 14px; background: rgba(255,255,255,.06); }
+  label { display: block; color: #f4e8ff; font-weight: 650; margin-bottom: 8px; }
+  input { display: block; width: 100%; color: #f4e8ff; font-size: 14px; }
+  .hint { color: #d8c2e8; font-size: 12px; margin-top: 8px; }
+  .status { color: #e8d8f7; font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <label for="photo">Choose a photo from your gallery 📸</label>
+  <input id="photo" type="file" accept="image/*">
+  <div class="hint">JPG · JPEG · PNG · WebP · HEIC/HEIF (when supported by your browser)</div>
+  <div id="status" class="status">No photo selected.</div>
+</div>
+<script>
+(function () {
+  const input = document.getElementById("photo");
+  const status = document.getElementById("status");
+  function send(type, extra) {
+    window.parent.postMessage(Object.assign({
+      isStreamlitMessage: true,
+      type: type
+    }, extra || {}), "*");
+  }
+  send("streamlit:componentReady", {apiVersion: 1});
+  send("streamlit:setFrameHeight", {height: 116});
+  input.addEventListener("change", function () {
+    const file = input.files && input.files[0];
+    if (!file) {
+      status.textContent = "No photo selected.";
+      send("streamlit:setComponentValue", {value: null});
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      status.textContent = "That file is not recognised as an image. Try another photo.";
+      return;
+    }
+    status.textContent = "Reading " + file.name + "…";
+    const reader = new FileReader();
+    reader.onload = function () {
+      const dataUrl = String(reader.result || "");
+      const comma = dataUrl.indexOf(",");
+      if (comma < 0) {
+        status.textContent = "Could not read this photo. Please try again.";
+        return;
+      }
+      const base64 = dataUrl.slice(comma + 1);
+      status.textContent = "Selected: " + file.name + " (" + (file.size / 1048576).toFixed(2) + " MB)";
+      send("streamlit:setComponentValue", {value: {
+        name: file.name,
+        mime: file.type || "application/octet-stream",
+        size: file.size,
+        data: base64
+      }});
+    };
+    reader.onerror = function () {
+      status.textContent = "Browser couldn't read this photo. Please try another.";
+    };
+    reader.readAsDataURL(file);
+  });
+})();
+</script>
+</body>
+</html>
