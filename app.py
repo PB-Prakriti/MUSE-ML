@@ -2,6 +2,7 @@
 import os
 import io
 import random
+import warnings
 
 os.environ["KERAS_BACKEND"] = "torch"
 
@@ -23,9 +24,11 @@ from keras.applications.mobilenet_v2 import preprocess_input
 
 register_heif_opener()
 
-MAX_IMAGE_SIZE = (1600, 1600)
+MAX_IMAGE_SIZE = (1280, 1280)
+MAX_UPLOAD_MB = 25
+MAX_IMAGE_PIXELS = 100_000_000
 
-Image.MAX_IMAGE_PIXELS = 150_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 ImageFile.LOAD_TRUNCATED_IMAGES = False
 
 
@@ -138,7 +141,7 @@ except Exception as error:
 
 
 # ==========================================
-# MEMORY-EFFICIENT IMAGE READER
+# OPTIMISED PHONE PHOTO PROCESSING
 # ==========================================
 
 def read_uploaded_image(uploaded_file):
@@ -149,56 +152,118 @@ def read_uploaded_image(uploaded_file):
     image_bytes = uploaded_file.getvalue()
 
     if not image_bytes:
-        raise ValueError("The selected image is empty.")
+        raise ValueError("The selected photo is empty.")
+
+    # Check upload size
+    if len(image_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
+
+        raise ValueError(
+            "Photo is too large. "
+            "Please choose a photo under 25 MB."
+        )
 
     image_file = io.BytesIO(image_bytes)
 
     try:
 
-        image = Image.open(image_file)
+        with warnings.catch_warnings():
 
-        original_format = image.format
-
-        # Decoder-level resizing for JPEG images
-        if original_format == "JPEG":
-
-            image.draft(
-                "RGB",
-                MAX_IMAGE_SIZE
+            warnings.simplefilter(
+                "error",
+                Image.DecompressionBombWarning
             )
 
-        # Reduce image dimensions
-        image.thumbnail(
-            MAX_IMAGE_SIZE,
-            Image.Resampling.LANCZOS,
-            reducing_gap=2.0
-        )
+            with Image.open(image_file) as source:
 
-        image.load()
+                image_format = (
+                    source.format or ""
+                ).upper()
 
-        # Correct camera orientation
-        image = ImageOps.exif_transpose(image)
+                supported_formats = {
+                    "JPEG",
+                    "PNG",
+                    "WEBP",
+                    "HEIF",
+                    "HEIC"
+                }
 
-        # Convert to model-compatible RGB
-        image = image.convert("RGB")
+                if image_format not in supported_formats:
 
-        # Final dimension check
-        image.thumbnail(
-            MAX_IMAGE_SIZE,
-            Image.Resampling.LANCZOS
-        )
+                    raise ValueError(
+                        "Unsupported image format. "
+                        "Please use JPG, PNG, WEBP or HEIC."
+                    )
 
-        if image.width == 0 or image.height == 0:
-            raise ValueError("Invalid image dimensions.")
+                # Validate original dimensions
+                width, height = source.size
 
-        return image
+                if width <= 0 or height <= 0:
 
-    except Exception as error:
+                    raise ValueError(
+                        "Invalid image dimensions."
+                    )
+
+                if width * height > MAX_IMAGE_PIXELS:
+
+                    raise ValueError(
+                        "This photo has too many pixels "
+                        "to process safely."
+                    )
+
+                # JPEG decoder-level downsampling
+                if image_format == "JPEG":
+
+                    source.draft(
+                        "RGB",
+                        MAX_IMAGE_SIZE
+                    )
+
+                # Resize while maintaining aspect ratio
+                source.thumbnail(
+                    MAX_IMAGE_SIZE,
+                    Image.Resampling.LANCZOS,
+                    reducing_gap=3.0
+                )
+
+                source.load()
+
+                # Correct phone camera orientation
+                image = ImageOps.exif_transpose(source)
+
+                # Convert to standard RGB
+                image = image.convert("RGB")
+
+                # Ensure final dimensions are within limit
+                image.thumbnail(
+                    MAX_IMAGE_SIZE,
+                    Image.Resampling.LANCZOS
+                )
+
+                if image.width == 0 or image.height == 0:
+
+                    raise ValueError(
+                        "Invalid processed image."
+                    )
+
+                return image.copy()
+
+    except Image.DecompressionBombError as error:
 
         raise ValueError(
-            "Unable to process this photo. "
-            "Please upload a valid JPG, JPEG, PNG, "
-            "WEBP, HEIC or HEIF image."
+            "This photo is too large to process safely."
+        ) from error
+
+    except Image.DecompressionBombWarning as error:
+
+        raise ValueError(
+            "This photo has an unsafe number of pixels."
+        ) from error
+
+    except (OSError, SyntaxError) as error:
+
+        raise ValueError(
+            "Unable to read this photo. "
+            "Try saving it as JPG and uploading again."
         ) from error
 
     finally:
@@ -367,7 +432,7 @@ def search_spotify(
         timeout=25
     )
 
-    # Refresh token if expired
+    # Refresh expired token
     if response.status_code == 401:
 
         get_spotify_token.clear()
@@ -482,9 +547,19 @@ st.write(
 )
 
 uploaded_image = st.file_uploader(
-    "Choose your photo 📸",
-    type=None,
+    "Choose a photo from your gallery 📸",
+
+    type=[
+        "jpg",
+        "jpeg",
+        "png",
+        "webp",
+        "heic",
+        "heif"
+    ],
+
     accept_multiple_files=False,
+
     key="muse_photo_upload"
 )
 
@@ -508,7 +583,9 @@ if uploaded_image is not None:
 
     try:
 
-        with st.spinner("Preparing your photo..."):
+        with st.spinner(
+            "Optimising your photo..."
+        ):
 
             image = read_uploaded_image(
                 uploaded_image
@@ -520,8 +597,12 @@ if uploaded_image is not None:
             width=450
         )
 
+        st.success(
+            "Photo successfully processed!"
+        )
+
         st.caption(
-            f"Processed image: "
+            f"Optimised size: "
             f"{image.width} × {image.height} pixels"
         )
 
