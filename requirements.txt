@@ -1,8 +1,8 @@
 streamlit
-numpy
+numpy==1.26.4
 pandas
 Pillow
 requests
 joblib
 scikit-learn
-tensorflow
+tensorflow==2.18.0
