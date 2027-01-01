@@ -1,25 +1,26 @@
 
 import os
+import io
+import html
+import random
+
 os.environ["KERAS_BACKEND"] = "torch"
 
 import streamlit as st
 import numpy as np
 import requests
 import joblib
-import random
-import html
-import io
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
+from pillow_heif import register_heif_opener, open_heif
 from keras.models import load_model
 from keras.applications.mobilenet_v2 import preprocess_input
 
-# HEIC / HEIF support
-try:
-    from pillow_heif import register_heif_opener
-    register_heif_opener()
-except ImportError:
-    pass
+# Register HEIC / HEIF support
+register_heif_opener()
+
+# Allow large camera images while retaining a reasonable safety limit
+Image.MAX_IMAGE_PIXELS = 150_000_000
 
 
 # ==========================================
@@ -134,12 +135,51 @@ def read_uploaded_image(uploaded_file):
     if not image_bytes:
         raise ValueError("The selected image is empty.")
 
-    image = Image.open(io.BytesIO(image_bytes))
+    image = None
+    standard_error = None
 
-    image.load()
+    # First attempt: JPEG, PNG, WEBP and other Pillow formats
+    try:
 
+        image_file = io.BytesIO(image_bytes)
+
+        image = Image.open(image_file)
+
+        # Ask JPEG decoder to reduce large images during decoding
+        if image.format == "JPEG":
+            image.draft("RGB", (2000, 2000))
+
+        image.load()
+
+    except Exception as error:
+
+        standard_error = error
+        image = None
+
+    # Second attempt: HEIC / HEIF decoding
+    if image is None:
+
+        try:
+
+            heif_image = open_heif(
+                io.BytesIO(image_bytes),
+                convert_hdr_to_8bit=True
+            )
+
+            image = heif_image.to_pillow()
+            image.load()
+
+        except Exception as heif_error:
+
+            raise ValueError(
+                "MUSE could not decode this photo. "
+                "Please try a JPG, JPEG, PNG, WEBP or HEIC image."
+            ) from heif_error
+
+    # Correct Samsung camera orientation
     image = ImageOps.exif_transpose(image)
 
+    # Convert to standard RGB
     image = image.convert("RGB")
 
     # Resize large camera photos
@@ -160,7 +200,10 @@ def predict_photo(image):
     image = image.convert("RGB")
     image = image.resize((160, 160))
 
-    image_array = np.array(image, dtype=np.float32)
+    image_array = np.array(
+        image,
+        dtype=np.float32
+    )
 
     image_array = np.expand_dims(
         image_array,
@@ -205,10 +248,12 @@ def predict_photo(image):
 def get_spotify_credentials():
 
     try:
+
         client_id = st.secrets["SPOTIFY_CLIENT_ID"]
         client_secret = st.secrets["SPOTIFY_CLIENT_SECRET"]
 
     except Exception:
+
         client_id = os.getenv("SPOTIFY_CLIENT_ID")
         client_secret = os.getenv("SPOTIFY_CLIENT_SECRET")
 
@@ -278,7 +323,6 @@ st.write(
     "Upload a photo and let MUSE discover its musical personality."
 )
 
-# Universal file uploader
 uploaded_image = st.file_uploader(
     "Choose your photo 📸",
     type=None,
@@ -462,8 +506,6 @@ if "spotify_query" in st.session_state:
                         """,
                         unsafe_allow_html=True
                     )
-
-                # EXPLORE MORE SONGS
 
                 if offset + 10 < total and offset + 10 < 1000:
 
