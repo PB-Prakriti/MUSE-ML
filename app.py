@@ -14,7 +14,7 @@ from PIL import Image, ImageOps
 from keras.models import load_model
 from keras.applications.mobilenet_v2 import preprocess_input
 
-# HEIC/HEIF support for mobile photos
+# HEIC / HEIF support
 try:
     from pillow_heif import register_heif_opener
     register_heif_opener()
@@ -121,23 +121,28 @@ except Exception as error:
 
 
 # ==========================================
-# IMAGE READING AND AUTOMATIC RESIZING
+# UNIVERSAL IMAGE READER
 # ==========================================
 
 def read_uploaded_image(uploaded_file):
 
+    if uploaded_file is None:
+        return None
+
     image_bytes = uploaded_file.getvalue()
 
     if not image_bytes:
-        raise ValueError("The uploaded photo is empty.")
+        raise ValueError("The selected image is empty.")
 
     image = Image.open(io.BytesIO(image_bytes))
+
     image.load()
 
     image = ImageOps.exif_transpose(image)
+
     image = image.convert("RGB")
 
-    # Automatically resize high-resolution phone photos
+    # Resize large camera photos
     image.thumbnail(
         (2000, 2000),
         Image.Resampling.LANCZOS
@@ -156,7 +161,12 @@ def predict_photo(image):
     image = image.resize((160, 160))
 
     image_array = np.array(image, dtype=np.float32)
-    image_array = np.expand_dims(image_array, axis=0)
+
+    image_array = np.expand_dims(
+        image_array,
+        axis=0
+    )
+
     image_array = preprocess_input(image_array)
 
     class_names = [
@@ -268,8 +278,11 @@ st.write(
     "Upload a photo and let MUSE discover its musical personality."
 )
 
+# Universal file uploader
 uploaded_image = st.file_uploader(
-    "Drop your photo here 📸",
+    "Choose your photo 📸",
+    type=None,
+    accept_multiple_files=False,
     key="muse_photo_upload"
 )
 
@@ -297,12 +310,14 @@ if uploaded_image is not None:
             width=450
         )
 
-    except Exception:
+    except Exception as error:
 
         st.error(
-            "MUSE couldn't read this photo. "
-            "Please try uploading it as JPG or PNG."
+            "MUSE couldn't read this image. "
+            "Please try another image format."
         )
+
+        st.caption(str(error))
 
 
 # ==========================================
@@ -401,6 +416,7 @@ if "spotify_query" in st.session_state:
             )
 
             query = st.session_state["spotify_query"]
+
             offset = st.session_state["spotify_offset"]
 
             with st.spinner("Searching Spotify live..."):
@@ -427,6 +443,7 @@ if "spotify_query" in st.session_state:
                     safe_name = html.escape(song["name"])
                     safe_artist = html.escape(song["artist"])
                     safe_album = html.escape(song["album"])
+
                     safe_url = html.escape(
                         song["url"],
                         quote=True
@@ -453,6 +470,7 @@ if "spotify_query" in st.session_state:
                     if st.button("Explore more songs 🎵"):
 
                         st.session_state["spotify_offset"] += 10
+
                         st.rerun()
 
                 else:
