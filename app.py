@@ -1,780 +1,106 @@
-
-import os
-import io
-import random
-import warnings
-
+import os, random, warnings
+from pathlib import Path
 os.environ["KERAS_BACKEND"] = "torch"
-
-import streamlit as st
-import numpy as np
-import requests
-import joblib
-
+import gradio as gr
+import numpy as np, requests, joblib
 from PIL import Image, ImageOps, ImageFile
 from pillow_heif import register_heif_opener
-
 from keras.models import load_model
 from keras.applications.mobilenet_v2 import preprocess_input
 
-
-# ==========================================
-# IMAGE CONFIGURATION
-# ==========================================
-
 register_heif_opener()
-
-MAX_IMAGE_SIZE = (1280, 1280)
-# Streamlit Cloud and the hosting proxy still impose an overall request limit.
-# This is a generous application-level limit for full-resolution camera photos.
-MAX_UPLOAD_MB = 200
-
-# Accept high-resolution camera images; resize them before model inference.
-# The upload-size limit above remains the practical safeguard against oversized files.
-MAX_IMAGE_PIXELS = None
 Image.MAX_IMAGE_PIXELS = None
 ImageFile.LOAD_TRUNCATED_IMAGES = False
+ROOT = Path(__file__).resolve().parent
+MAX_SIZE = (1280, 1280)
+SUPPORTED = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 
-
-# ==========================================
-# PAGE CONFIGURATION
-# ==========================================
-
-st.set_page_config(
-    page_title="MUSE | Find Your Sound",
-    page_icon="🎧",
-    layout="wide"
-)
-
-
-# ==========================================
-# GEN Z DESIGN
-# ==========================================
-
-st.markdown("""
-<style>
-
-.stApp {
-    background: linear-gradient(
-        135deg,
-        #170f2e,
-        #30204e,
-        #482d60
-    );
-    color: white;
-}
-
-h1, h2, h3, p, label {
-    color: white !important;
-}
-
-.muse-title {
-    font-size: 65px;
-    font-weight: 900;
-    color: #e9c8ff;
-    text-align: center;
-    letter-spacing: 5px;
-}
-
-.muse-subtitle {
-    text-align: center;
-    color: #e8d8f7;
-    font-size: 18px;
-}
-
-.stButton button {
-    background: #d9a8ff;
-    color: #251333;
-    border-radius: 25px;
-    font-weight: bold;
-    border: none;
-}
-
-.stLinkButton a {
-    background: #d9a8ff;
-    color: #251333 !important;
-    border-radius: 20px;
-    font-weight: bold;
-    border: none;
-}
-
-</style>
-
-<div class="muse-title">MUSE ✦</div>
-
-<div class="muse-subtitle">
-Your photos have a soundtrack. Let's find it.
-</div>
-
-<br>
-""", unsafe_allow_html=True)
-
-
-# ==========================================
-# LOAD TRAINED MODELS
-# ==========================================
-
-@st.cache_resource
 def load_assets():
+    genre = joblib.load(ROOT / "MUSE_Genre_Model.joblib")
+    mood = joblib.load(ROOT / "MUSE_Mood_Model.joblib")
+    photo = load_model(ROOT / "MUSE_Photo_Vibe_Model.keras", compile=False)
+    return genre, mood, photo
 
-    genre_model = joblib.load(
-        "MUSE_Genre_Model.joblib"
-    )
+genre_model, mood_bundle, photo_model = load_assets()
 
-    mood_bundle = joblib.load(
-        "MUSE_Mood_Model.joblib"
-    )
-
-    photo_model = load_model(
-        "MUSE_Photo_Vibe_Model.keras",
-        compile=False
-    )
-
-    return genre_model, mood_bundle, photo_model
-
-
-try:
-
-    genre_model, mood_bundle, photo_model = load_assets()
-
-except Exception as error:
-
-    st.error("MUSE could not load its trained models.")
-    st.exception(error)
-    st.stop()
-
-
-# ==========================================
-# UNIVERSAL PHOTO PROCESSING
-# ==========================================
-
-def read_uploaded_image(uploaded_file):
-
-    if uploaded_file is None:
-        return None
-
-    image_bytes = uploaded_file.getvalue()
-
-    if not image_bytes:
-        raise ValueError("The selected photo is empty.")
-
-    if len(image_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
-        raise ValueError(
-            f"Photo exceeds the {MAX_UPLOAD_MB} MB upload limit."
-        )
-
-    image_file = io.BytesIO(image_bytes)
-
+def read_photo(path):
+    if not path:
+        raise ValueError("Please choose a photo first.")
+    p = Path(path)
+    if p.suffix.lower() not in SUPPORTED:
+        raise ValueError("Supported formats: JPG, PNG, WEBP, HEIC and HEIF.")
+    if p.stat().st_size > 200 * 1024 * 1024:
+        raise ValueError("Photo exceeds the 200 MB limit.")
     try:
-
         with warnings.catch_warnings():
-
-            warnings.simplefilter(
-                "error",
-                Image.DecompressionBombWarning
-            )
-
-            with Image.open(image_file) as source:
-
-                image_format = (
-                    source.format or ""
-                ).upper()
-
-                supported_formats = {
-                    "JPEG",
-                    "PNG",
-                    "WEBP",
-                    "HEIF",
-                    "HEIC"
-                }
-
-                if image_format not in supported_formats:
-                    raise ValueError(
-                        f"Unsupported image format: {image_format}"
-                    )
-
-                width, height = source.size
-
-                if width <= 0 or height <= 0:
-                    raise ValueError(
-                        "Invalid image dimensions."
-                    )
-
-                # Do not reject a supported photo just because its pixel count
-                # is high. Downsample JPEGs during decoding where Pillow supports it.
-                if image_format == "JPEG":
-                    source.draft(
-                        "RGB",
-                        MAX_IMAGE_SIZE
-                    )
-
-                # Resize to the model-ready working size before inference.
-                # JPEG draft() above avoids fully decoding many very large JPEGs.
-                source.thumbnail(
-                    MAX_IMAGE_SIZE,
-                    Image.Resampling.LANCZOS,
-                    reducing_gap=3.0
-                )
-
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            with Image.open(p) as source:
+                if (source.format or "").upper() not in {"JPEG","PNG","WEBP","HEIF","HEIC"}:
+                    raise ValueError("Unsupported image format.")
+                source = ImageOps.exif_transpose(source)
+                source.thumbnail(MAX_SIZE, Image.Resampling.LANCZOS, reducing_gap=3.0)
                 source.load()
+                return source.convert("RGB").copy()
+    except (OSError, SyntaxError) as exc:
+        raise ValueError("Unable to decode this photo. Try JPG or PNG.") from exc
 
-                # Correct camera orientation.
-                image = ImageOps.exif_transpose(source)
+def predict(image):
+    image = image.convert("RGB").resize((160,160), Image.Resampling.LANCZOS)
+    arr = preprocess_input(np.expand_dims(np.asarray(image,dtype=np.float32),0))
+    classes = ["buildings","forest","glacier","mountain","sea","street"]
+    scores = photo_model.predict(arr, verbose=0)[0]
+    scene = classes[int(np.argmax(scores))]
+    vibe = "Urban" if scene in {"buildings","street"} else "Nature"
+    return scene, vibe, float(np.max(scores))*100
 
-                # Standardise colour mode.
-                image = image.convert("RGB")
+def get_token():
+    cid, secret = os.getenv("SPOTIFY_CLIENT_ID"), os.getenv("SPOTIFY_CLIENT_SECRET")
+    if not cid or not secret:
+        raise ValueError("Spotify secrets missing. Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Space Settings → Secrets.")
+    r = requests.post("https://accounts.spotify.com/api/token",
+        data={"grant_type":"client_credentials"}, auth=(cid.strip(),secret.strip()), timeout=20)
+    if r.status_code != 200: raise RuntimeError(f"Spotify authentication failed ({r.status_code}).")
+    token = r.json().get("access_token")
+    if not token: raise RuntimeError("Spotify did not return an access token.")
+    return token
 
-                # Final dimension check.
-                image.thumbnail(
-                    MAX_IMAGE_SIZE,
-                    Image.Resampling.LANCZOS
-                )
-
-                if image.width <= 0 or image.height <= 0:
-                    raise ValueError(
-                        "Invalid processed image."
-                    )
-
-                return image.copy()
-
-    except Image.DecompressionBombError as error:
-
-        raise ValueError(
-            "This photo is too large to process safely."
-        ) from error
-
-    except Image.DecompressionBombWarning as error:
-
-        raise ValueError(
-            "This photo has an unsafe number of pixels."
-        ) from error
-
-    except (OSError, SyntaxError) as error:
-
-        raise ValueError(
-            "Unable to decode this photo. "
-            "Try exporting it as JPG or PNG."
-        ) from error
-
-    finally:
-
-        image_file.close()
-
-
-# ==========================================
-# PHOTO VIBE PREDICTION
-# ==========================================
-
-def predict_photo(image):
-
-    image = image.convert("RGB")
-
-    image = image.resize(
-        (160, 160),
-        Image.Resampling.LANCZOS
-    )
-
-    image_array = np.asarray(
-        image,
-        dtype=np.float32
-    )
-
-    image_array = np.expand_dims(
-        image_array,
-        axis=0
-    )
-
-    image_array = preprocess_input(
-        image_array
-    )
-
-    class_names = [
-        "buildings",
-        "forest",
-        "glacier",
-        "mountain",
-        "sea",
-        "street"
-    ]
-
-    predictions = photo_model.predict(
-        image_array,
-        verbose=0
-    )[0]
-
-    index = int(np.argmax(predictions))
-
-    scene = class_names[index]
-
-    vibe = (
-        "Urban"
-        if scene in ["buildings", "street"]
-        else "Nature"
-    )
-
-    confidence = float(
-        predictions[index]
-    ) * 100
-
-    return scene, vibe, confidence
-
-
-# ==========================================
-# SPOTIFY AUTHENTICATION
-# ==========================================
-
-def get_spotify_credentials():
-
+def soundtrack(path, preference):
     try:
-
-        client_id = st.secrets["SPOTIFY_CLIENT_ID"]
-        client_secret = st.secrets["SPOTIFY_CLIENT_SECRET"]
-
-    except Exception:
-
-        client_id = os.getenv("SPOTIFY_CLIENT_ID")
-        client_secret = os.getenv("SPOTIFY_CLIENT_SECRET")
-
-    if not client_id or not client_secret:
-
-        raise ValueError(
-            "Spotify credentials are missing. "
-            "Check Streamlit Secrets."
-        )
-
-    return client_id.strip(), client_secret.strip()
-
-
-@st.cache_data(ttl=3300)
-def get_spotify_token(client_id, client_secret):
-
-    response = requests.post(
-        "https://accounts.spotify.com/api/token",
-
-        data={
-            "grant_type": "client_credentials"
-        },
-
-        auth=(
-            client_id,
-            client_secret
-        ),
-
-        timeout=20
-    )
-
-    if response.status_code != 200:
-
-        raise RuntimeError(
-            f"Spotify authentication failed "
-            f"({response.status_code}): "
-            f"{response.text[:400]}"
-        )
-
-    access_token = response.json().get("access_token")
-
-    if not access_token:
-
-        raise RuntimeError(
-            "Spotify did not return an access token."
-        )
-
-    return access_token
-
-
-# ==========================================
-# LIVE SPOTIFY SEARCH
-# ==========================================
-
-def search_spotify(
-    query,
-    token,
-    limit=10,
-    offset=0
-):
-
-    if not query or not query.strip():
-
-        raise ValueError(
-            "Please enter a song, artist, genre or mood."
-        )
-
-    params = {
-        "q": query.strip(),
-        "type": "track",
-        "limit": min(limit, 10),
-        "offset": offset,
-        "market": "IN"
-    }
-
-    response = requests.get(
-        "https://api.spotify.com/v1/search",
-
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json"
-        },
-
-        params=params,
-        timeout=25
-    )
-
-    if response.status_code == 401:
-
-        get_spotify_token.clear()
-
-        client_id, client_secret = get_spotify_credentials()
-
-        token = get_spotify_token(
-            client_id,
-            client_secret
-        )
-
-        response = requests.get(
-            "https://api.spotify.com/v1/search",
-
-            headers={
-                "Authorization": f"Bearer {token}"
-            },
-
-            params=params,
-            timeout=25
-        )
-
-    if response.status_code != 200:
-
-        raise RuntimeError(
-            f"Spotify search failed "
-            f"({response.status_code}): "
-            f"{response.text[:400]}"
-        )
-
-    tracks = response.json().get("tracks", {})
-
-    results = []
-
-    for track in tracks.get("items", []):
-
-        spotify_url = track.get(
-            "external_urls", {}
-        ).get("spotify")
-
-        if not spotify_url:
-            continue
-
-        results.append({
-
-            "name": track.get("name", "Unknown"),
-
-            "artist": ", ".join(
-                artist["name"]
-                for artist in track.get("artists", [])
-            ),
-
-            "album": track.get(
-                "album", {}
-            ).get("name", "Unknown"),
-
-            "url": spotify_url
-
-        })
-
-    return results, tracks.get("total", 0)
-
-
-# ==========================================
-# SPOTIFY SONG CARD DISPLAY
-# ==========================================
-
-def display_song_cards(songs):
-
-    for song in songs:
-
-        with st.container(border=True):
-
-            st.markdown(
-                f"**{song['name']}**"
-            )
-
-            st.write(
-                f"Artist: {song['artist']}"
-            )
-
-            st.caption(
-                f"Album: {song['album']}"
-            )
-
-            st.link_button(
-                "Listen on Spotify ↗",
-                song["url"]
-            )
-
-
-# ==========================================
-# PHOTO UPLOAD
-# ==========================================
-
-st.markdown("## What's the vibe? ✨")
-
-st.write(
-    "Upload a photo and let MUSE discover its musical personality."
-)
-
-uploaded_image = st.file_uploader(
-    "Choose a photo from your phone gallery 📸",
-
-    type=None,
-
-    accept_multiple_files=False,
-
-    key="muse_photo_upload_android_fix"
-)
-
-image = None
-
-if uploaded_image is not None:
-
-    st.success("Photo selected successfully!")
-
-    st.write(
-        "**Filename:**",
-        uploaded_image.name
-    )
-
-    st.write(
-        "**File size:**",
-        f"{uploaded_image.size / (1024 * 1024):.2f} MB"
-    )
-
-    st.write(
-        "**File type:**",
-        uploaded_image.type or "Unknown"
-    )
-
-    try:
-
-        with st.spinner("Optimising your photo..."):
-
-            image = read_uploaded_image(
-                uploaded_image
-            )
-
-        st.image(
-            image,
-            caption="Your uploaded moment ✨",
-            width=450
-        )
-
-        st.success("Photo ready for MUSE!")
-
-        st.caption(
-            f"Processed dimensions: "
-            f"{image.width} × {image.height}"
-        )
-
-    except Exception as error:
-
-        st.error(
-            "MUSE couldn't process this photo."
-        )
-
-        st.error(str(error))
-
-else:
-
-    st.info("Choose a photo to get started.")
-
-
-# ==========================================
-# USER MUSIC PREFERENCE
-# ==========================================
-
-preference = st.text_input(
-    "Tell MUSE what you're feeling",
-
-    placeholder=(
-        "Dreamy, nostalgic, romantic, "
-        "indie, late-night..."
-    )
-)
-
-
-# ==========================================
-# FIND SOUNDTRACK
-# ==========================================
-
-if st.button("Find my soundtrack ✨"):
-
-    if image is None:
-
-        st.warning(
-            "Please select a readable photo first."
-        )
-
-    else:
-
-        try:
-
-            with st.spinner("Reading your photo's vibe..."):
-
-                scene, vibe, confidence = predict_photo(
-                    image
-                )
-
-            st.session_state["muse_scene"] = scene
-            st.session_state["muse_vibe"] = vibe
-            st.session_state["muse_confidence"] = confidence
-
-            if preference.strip():
-
-                query = preference.strip()
-
-            elif vibe == "Urban":
-
-                query = "indie pop alternative hip hop"
-
-            else:
-
-                query = "dream pop acoustic indie"
-
-            st.session_state["spotify_query"] = query
-            st.session_state["spotify_offset"] = 0
-
-            st.session_state["muse_caption"] = random.choice([
-
-                "Somewhere between a moment and a memory. ✨",
-
-                "The vibe speaks louder than words. 🪩",
-
-                "A little lost in my own soundtrack. 🎧",
-
-                "Main character energy, always. 💜",
-
-                "If this moment had a sound, this would be it. 🌙"
-
-            ])
-
-        except Exception as error:
-
-            st.error("Could not process your photo.")
-            st.error(str(error))
-
-
-# ==========================================
-# PHOTO PERSONALITY
-# ==========================================
-
-if "muse_scene" in st.session_state:
-
-    st.markdown("### Your photo's personality")
-
-    st.success(
-        f"Detected scene: "
-        f"{st.session_state['muse_scene'].title()}"
-    )
-
-    st.write(
-        f"**Photo vibe:** "
-        f"{st.session_state['muse_vibe']}"
-    )
-
-    st.write(
-        f"**AI confidence:** "
-        f"{st.session_state['muse_confidence']:.2f}%"
-    )
-
-
-# ==========================================
-# LIVE SPOTIFY RESULTS
-# ==========================================
-
-if "spotify_query" in st.session_state:
-
-    try:
-
-        client_id, client_secret = get_spotify_credentials()
-
-        token = get_spotify_token(
-            client_id,
-            client_secret
-        )
-
-        query = st.session_state["spotify_query"]
-
-        offset = st.session_state["spotify_offset"]
-
-        with st.spinner("Searching Spotify live..."):
-
-            recommendations, total = search_spotify(
-                query,
-                token,
-                limit=10,
-                offset=offset
-            )
-
-        st.markdown("### Your soundtrack 🎧")
-
-        st.caption(f"Search: {query}")
-
-        if recommendations:
-
-            st.caption(
-                f"Showing results {offset + 1}–"
-                f"{offset + len(recommendations)} "
-                f"from {total:,} matching tracks."
-            )
-
-            display_song_cards(recommendations)
-
-            if offset + 10 < total and offset + 10 < 1000:
-
-                if st.button("Explore more songs 🎵"):
-
-                    st.session_state["spotify_offset"] += 10
-                    st.rerun()
-
-            else:
-
-                st.info(
-                    "You've reached the available search results."
-                )
-
-        else:
-
-            st.info(
-                "No songs found. Try another preference."
-            )
-
-    except Exception as error:
-
-        st.error("Spotify integration error.")
-        st.code(str(error))
-
-
-# ==========================================
-# INSTAGRAM CAPTIONS
-# ==========================================
-
-if "muse_caption" in st.session_state:
-
-    st.markdown("### Instagram caption ideas 📸")
-
-    st.info(
-        st.session_state["muse_caption"]
-    )
-
-
-# ==========================================
-# FOOTER
-# ==========================================
-
-st.markdown("---")
-
-st.markdown(
-    """
-    <p style="text-align:center;color:#d9bce9">
-        MUSE ✦ Made for moments that deserve music.
-    </p>
-    """,
-    unsafe_allow_html=True
-)
+        image = read_photo(path)
+        scene, vibe, confidence = predict(image)
+        query = (preference or "").strip() or ("indie pop alternative hip hop" if vibe=="Urban" else "dream pop acoustic indie")
+        r = requests.get("https://api.spotify.com/v1/search",
+            headers={"Authorization":f"Bearer {get_token()}", "Accept":"application/json"},
+            params={"q":query,"type":"track","limit":10,"market":"IN"}, timeout=25)
+        if r.status_code != 200: raise RuntimeError(f"Spotify search failed ({r.status_code}).")
+        tracks = r.json().get("tracks",{}).get("items",[])
+        lines=[]
+        for t in tracks:
+            url=t.get("external_urls",{}).get("spotify")
+            if url:
+                artist=", ".join(a.get("name","") for a in t.get("artists",[]))
+                lines.append(f"**{t.get('name','Unknown')}** — {artist}  \n[Listen on Spotify ↗]({url})")
+        songs="\n\n".join(f"{i}. {s}" for i,s in enumerate(lines,1)) or "No tracks found. Try another preference."
+        result=f"### Your photo's personality ✨\n- **Scene:** {scene.title()}\n- **Vibe:** {vibe}\n- **AI confidence:** {confidence:.2f}%\n\n### Your soundtrack 🎧\nSearch: *{query}*\n\n{songs}"
+        caption=random.choice(["Somewhere between a moment and a memory. ✨","The vibe speaks louder than words. 🪩","A little lost in my own soundtrack. 🎧","Main character energy, always. 💜","If this moment had a sound, this would be it. 🌙"])
+        return image, result, caption
+    except Exception as exc:
+        return None, f"**MUSE couldn't complete the analysis.**\n\n{exc}", ""
+
+CSS = ".gradio-container{background:linear-gradient(135deg,#170f2e,#30204e,#482d60)!important;color:white!important} #title{text-align:center;color:#e9c8ff} #title h1{font-size:3.4rem;font-weight:900;letter-spacing:.12em}"
+with gr.Blocks(css=CSS,title="MUSE | Find Your Sound",theme=gr.themes.Soft(primary_hue="purple")) as demo:
+    gr.Markdown("# MUSE ✦",elem_id="title")
+    gr.Markdown("Your photos have a soundtrack. Let's find it.")
+    gr.Markdown("## What's the vibe? ✨\nUpload a photo and let MUSE discover its musical personality.")
+    with gr.Row():
+        photo=gr.File(label="Choose a photo from your device 📸",file_types=[".jpg",".jpeg",".png",".webp",".heic",".heif"],file_count="single",type="filepath")
+        with gr.Column():
+            preference=gr.Textbox(label="Tell MUSE what you're feeling",placeholder="Dreamy, nostalgic, romantic, indie, late-night...")
+            go=gr.Button("Find my soundtrack ✨",variant="primary")
+    preview=gr.Image(label="Your uploaded moment",type="pil",interactive=False)
+    result=gr.Markdown()
+    caption=gr.Textbox(label="Instagram caption idea 📸",interactive=False)
+    go.click(soundtrack,[photo,preference],[preview,result,caption])
+    gr.Markdown("---\n<div style='text-align:center;color:#d9bce9'>MUSE ✦ Made for moments that deserve music.</div>")
+if __name__=="__main__":
+    demo.queue(max_size=20).launch(server_name="0.0.0.0",server_port=int(os.getenv("PORT","7860")))
