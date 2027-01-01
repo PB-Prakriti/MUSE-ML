@@ -1,0 +1,8 @@
+streamlit
+numpy
+pandas
+Pillow
+requests
+joblib
+scikit-learn
+tensorflow
