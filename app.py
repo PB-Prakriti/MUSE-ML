@@ -1,12 +1,14 @@
 
 import os
 import io
+import base64
 import random
 import warnings
 
 os.environ["KERAS_BACKEND"] = "torch"
 
 import streamlit as st
+import streamlit.components.v1 as components
 import numpy as np
 import requests
 import joblib
@@ -16,6 +18,29 @@ from pillow_heif import register_heif_opener
 
 from keras.models import load_model
 from keras.applications.mobilenet_v2 import preprocess_input
+
+
+# ==========================================
+# MOBILE-FRIENDLY PHOTO PICKER
+# ==========================================
+
+muse_upload_component = components.declare_component(
+    "muse_upload_component",
+    path=os.path.join(os.path.dirname(__file__), "muse_upload_component")
+)
+
+
+class BrowserUploadedImage:
+    """Small UploadedFile-compatible wrapper for the custom browser picker."""
+
+    def __init__(self, payload):
+        self.name = payload["name"]
+        self.type = payload.get("mime", "application/octet-stream")
+        self._data = base64.b64decode(payload["data"], validate=True)
+        self.size = len(self._data)
+
+    def getvalue(self):
+        return self._data
 
 
 # ==========================================
@@ -520,20 +545,15 @@ st.write(
     "Upload a photo and let MUSE discover its musical personality."
 )
 
-uploaded_image = st.file_uploader(
-    "Choose a photo from your phone gallery 📸",
+upload_payload = muse_upload_component(key="muse_native_photo_picker")
 
-    # Do not filter in the browser: some mobile gallery providers report
-    # missing or incorrect extensions/MIME types for valid camera photos.
-    # Actual image format is validated safely in read_uploaded_image().
-    type=None,
-
-    accept_multiple_files=False,
-
-    key="muse_photo_upload_android_fix",
-
-    help="Choose an image from your gallery or files. JPG, PNG, WebP and HEIC photos are supported."
-)
+uploaded_image = None
+if isinstance(upload_payload, dict) and upload_payload.get("data"):
+    try:
+        uploaded_image = BrowserUploadedImage(upload_payload)
+    except Exception as error:
+        st.error("MUSE couldn't receive that photo. Please choose it again.")
+        st.caption(str(error))
 
 image = None
 
