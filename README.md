@@ -1,128 +1,120 @@
-# MUSE — AI-Powered Photo-to-Music Recommendation
+# MUSE ✦ — Find the Sound of Your Vibe
 
 <p align="center">
-  <b>Turn a photo into a soundtrack that matches its vibe.</b><br>
-  Upload an image, explore its visual scene, and discover music through Spotify.
+  <strong>Your photos have a soundtrack. Your search has no limits.</strong><br>
+  An AI-powered visual vibe experience with live Spotify music discovery.
 </p>
 
 <p align="center">
-  <a href="https://muse-ml-brfquiozjpaeicpfx3ry6a.streamlit.app/">Live Demo</a> ·
+  <a href="https://muse-ml-brfquiozjpaeicpfx3ry6a.streamlit.app/">✦ Try MUSE Live</a> ·
   <a href="https://github.com/PB-Prakriti/MUSE-ML">GitHub Repository</a>
 </p>
 
 ---
 
-## Overview
+## ✨ What is MUSE?
 
-**MUSE** is an AI-powered music discovery project that connects visual scenes with music discovery. Users upload a photo, MUSE predicts its scene category and maps it to a broader visual vibe. The app then uses the Spotify Web API to search for relevant tracks. Users can refine music searches with natural-language preferences and generate an Instagram-style caption.
+MUSE is an AI-powered music discovery experience built around one simple idea: **every moment has a sound.** Explore music by searching Spotify in real time, or upload a photo and let MUSE read its visual vibe before suggesting a musical direction.
 
-The project combines machine learning, image classification, API integration, and an interactive Streamlit interface.
+It brings together live music search, image classification, machine-learning experiments and a playful, Gen Z-inspired interface. Whether you're looking for Bengali indie, nostalgic Bollywood, dreamy pop, late-night R&B or a particular artist, MUSE makes discovering your next repeat song feel personal and effortless.
 
-## Features
+## 🎧 Live Spotify Discovery — The Heart of MUSE
 
-- **Photo vibe analysis:** Classifies uploaded images into six scene categories: buildings, forest, glacier, mountain, sea, and street.
-- **Vibe mapping:** Maps buildings and street scenes to **Urban**, and forest, mountain, glacier, and sea scenes to **Nature**.
-- **Live Spotify search:** Retrieves relevant tracks through the Spotify Web API.
-- **Conversational refinement:** Users can describe preferred music, mood, genre, language, or atmosphere.
-- **Instagram-style captions:** Generates captions to complement uploaded photos.
-- **Interactive web interface:** Built with Streamlit.
+Music discovery is a core feature of MUSE, not just an add-on. The application connects directly to the **Spotify Web API** and searches Spotify's catalogue live.
 
-## Machine Learning Components
+- **Search anything:** Find tracks using song titles, artists, genres, moods, languages or descriptive phrases.
+- **Real-time results:** Search requests are sent to Spotify, so results are not restricted to a small, pre-written recommendation list.
+- **Explore more:** Browse additional matching tracks through paginated search results.
+- **See the music:** Results display track names, artists, album details and available album artwork.
+- **Open directly in Spotify:** Each result includes a direct Spotify link, making it easy to continue listening there.
+- **Personalise the search:** Describe the sound you're in the mood for — for example, *dreamy Bengali indie*, *2000s Bollywood heartbreak*, *soft girl autumn* or *music for a late-night drive*.
 
-| Component | Dataset / source | Purpose |
+MUSE uses Spotify's **Client Credentials** authentication flow. API credentials are stored in Streamlit Secrets or environment variables and should never be committed to the repository. Search requests use the India market (`market=IN`). Spotify API access in this project is for discovery and linking; it does not provide full in-app playback or Spotify Premium functionality.
+
+## 📸 Photo-to-Vibe Matching
+
+Upload a photo and MUSE uses its trained image-classification model to identify the scene and map it to a broader visual vibe.
+
+| Detected scene | MUSE vibe |
+|---|---|
+| Buildings, street | Urban |
+| Forest, glacier, mountain, sea | Nature |
+
+The photo workflow can use the detected vibe as a starting point for a Spotify search. You can also add your own music direction to make the search more personal.
+
+## 💫 More Features
+
+- **AI scene classification:** Recognises six scene categories from an uploaded image.
+- **Vibe-based music discovery:** Uses the photo's Urban or Nature mapping to suggest a starting search direction.
+- **Free-text music preferences:** Lets users describe the music they want instead of being limited to preset mood buttons.
+- **Instagram-style captions:** Generates a short caption idea to pair with the uploaded moment.
+- **Streamlit web experience:** A responsive, interactive interface with a playful visual identity.
+
+## 🧠 Machine Learning Components
+
+MUSE includes three trained model assets developed and evaluated during the project.
+
+| Model | Data | Role |
 |---|---|---|
-| Music genre classification | Music Genre Dataset | Trains a classifier using numerical audio features and genre labels. |
-| Music mood classification | DEAM-derived song-level features | Predicts one of four mood groups using valence and arousal annotations. |
-| Photo scene classification | Intel Image Classification | Classifies images into six visual scene categories. |
-| Song catalogue | Spotify Web API search results | Stores a processed catalogue used during development and testing. Live app discovery uses Spotify search. |
+| Music genre classifier | Music Genre Dataset | Classifies genre from numerical audio features. |
+| Music mood classifier | DEAM-derived song-level features | Predicts one of four mood groups from audio features. |
+| Photo scene classifier | Intel Image Classification | Classifies uploaded images into six scene categories. |
 
 ### Photo scene model
 
-The image classifier uses **MobileNetV2**, with 160 × 160 RGB input images and ImageNet-pretrained weights. Its six scene labels are:
-
-`buildings`, `forest`, `glacier`, `mountain`, `sea`, `street`
-
-The broader vibe mapping is:
-- `buildings`, `street` → **Urban**
-- `forest`, `mountain`, `glacier`, `sea` → **Nature**
-
-The notebook uses MobileNetV2 preprocessing and trains the model for eight epochs.
+The photo classifier uses **MobileNetV2**, with 160 × 160 RGB image inputs and MobileNetV2 preprocessing. Its output classes are `buildings`, `forest`, `glacier`, `mountain`, `sea` and `street`.
 
 ### Music genre model
 
-The genre workflow prepares numerical audio features, removes duplicate rows, handles missing numeric values, and uses `StratifiedGroupKFold` with original track groups to reduce the risk of segments from the same track appearing in both training and test sets. It compares SVM, Random Forest, KNN, Decision Tree, Logistic Regression, and an MLP/ANN model.
+The genre workflow prepares numerical audio features and compares multiple classifiers, including SVM, Random Forest, KNN, Decision Tree, Logistic Regression and an MLP/ANN model. Track-grouped splitting is used to reduce the risk of segments from the same original track appearing in both training and test sets.
 
 ### Music mood model
 
-Mood labels are derived from valence and arousal values:
+The mood workflow derives four mood labels from valence and arousal annotations:
+
 - Happy / Upbeat
 - Calm / Relaxed
 - Tense / Intense
 - Sad / Low-energy
 
-The saved mood model is a bundle containing the trained estimator, imputer, and feature-column list.
+> **Implementation clarification:** The genre and mood models are trained on audio features. They are included as project assets and documented in the notebook, but they are not applied directly to uploaded image pixels. The current photo-upload experience uses the photo scene model and Spotify live search to discover tracks.
 
-> **Implementation note:** The genre and mood models are included as trained project assets. The deployed photo-upload workflow uses the photo model for image analysis and Spotify's live search endpoint for track discovery. The genre and mood models require audio-feature inputs; they do not classify image pixels.
+## 📂 Datasets
 
-## Datasets
+The repository includes the CSV datasets used or produced during development.
 
-The project includes the CSV datasets used or produced during development. The Intel image files themselves are downloaded separately; the photo CSV files record image paths and labels rather than embedding all image files.
-
-| Dataset file | Description |
+| File | Description |
 |---|---|
 | `Music_Genre_Dataset(original).csv` | Original audio-feature dataset with filename and genre label. |
 | `MUSE_Music_Genre_Dataset(processed).csv` | Processed genre dataset with cleaned feature columns and labels. |
-| `MUSE_Music_Mood_Original.csv` | Original song-level mood features with valence/arousal annotations. |
+| `MUSE_Music_Mood_Original.csv` | Original song-level mood feature data and valence/arousal annotations. |
 | `MUSE_Music_Mood_Processed.csv` | Processed mood dataset with derived mood labels. |
-| `MUSE_Photo_Vibe_Original.csv` | Image-path and original scene-label records. |
-| `MUSE_Photo_Vibe_Processed.csv` | Image-path, original scene label, and mapped vibe label. |
-| `MUSE_Song_Catalogue_Original.csv` | Raw song catalogue collected during Spotify API experiments. |
+| `MUSE_Photo_Vibe_Original.csv` | Image-path records and original scene labels. |
+| `MUSE_Photo_Vibe_Processed.csv` | Image paths, scene labels and mapped vibe labels. |
+| `MUSE_Song_Catalogue_Original.csv` | Song catalogue collected during Spotify API experiments. |
 | `MUSE_Song_Catalogue_Processed.csv` | Cleaned song catalogue with duplicate tracks removed. |
 
-### External dataset sources
+### Dataset references
 
-- **Music Genre Dataset:** The original audio-feature CSV is included in this repository.
-- **Music Mood Dataset:** [DEAM song-level features](https://github.com/asher0913/deam-song-level-features/releases/download/1/deam_song_level_features.csv).
-- **Photo Scene Dataset:** [Intel Image Classification — Kaggle](https://www.kaggle.com/datasets/puneet6060/intel-image-classification).
+- **Photo dataset:** [Intel Image Classification — Kaggle](https://www.kaggle.com/datasets/puneet6060/intel-image-classification). The image files must be downloaded separately to reproduce photo-model training; the CSV files contain image paths and labels.
+- **Mood dataset:** [DEAM song-level features](https://github.com/asher0913/deam-song-level-features/releases/download/1/deam_song_level_features.csv).
+- **Genre dataset:** The original audio-feature CSV is included in the repository. Add the original source URL here if it is available.
 
-Follow each source dataset's licence and usage conditions. To reproduce photo-model training, download the original Intel image dataset from Kaggle; the CSV files contain image paths and labels, not the full image collection.
+Please check and follow the licence and usage terms of each external dataset.
 
-## Repository Contents
-
-The existing application and trained model files are retained. The training notebook and dataset CSVs are included alongside them:
-
-```text
-MUSE-ML/
-├── README.md
-├── app.py
-├── requirements.txt
-├── MUSE_Genre_Model.joblib
-├── MUSE_Mood_Model.joblib
-├── MUSE_Photo_Vibe_Model.keras
-├── MUSE_Song_Catalogue_Processed.csv
-├── MUSE.ipynb
-├── Music_Genre_Dataset(original).csv
-├── MUSE_Music_Genre_Dataset(processed).csv
-├── MUSE_Music_Mood_Original.csv
-├── MUSE_Music_Mood_Processed.csv
-├── MUSE_Photo_Vibe_Original.csv
-├── MUSE_Photo_Vibe_Processed.csv
-└── MUSE_Song_Catalogue_Original.csv
-```
-
-## Technology Stack
+## 🛠️ Tech Stack
 
 - **Language:** Python
-- **Machine learning:** scikit-learn
-- **Deep learning / image classification:** Keras, TensorFlow, MobileNetV2
-- **Data processing:** Pandas, NumPy
-- **Image processing:** Pillow
-- **Music discovery:** Spotify Web API
 - **Web application:** Streamlit
-- **Development environment:** Google Colab
+- **Live music discovery:** Spotify Web API, Requests
+- **Machine learning:** scikit-learn
+- **Deep learning / image classification:** Keras, MobileNetV2
+- **Data processing:** Pandas, NumPy
+- **Image handling:** Pillow
+- **Development:** Google Colab
 - **Version control:** Git and GitHub
 
-## Run Locally
+## 🚀 Run MUSE Locally
 
 1. Clone the repository:
 
@@ -131,70 +123,54 @@ MUSE-ML/
    cd MUSE-ML
    ```
 
-2. Create and activate a virtual environment (recommended).
-
-3. Install dependencies:
+2. Install the dependencies:
 
    ```bash
    pip install -r requirements.txt
    ```
 
-4. Add Spotify credentials to Streamlit secrets. Never commit credentials to GitHub:
+3. Add your Spotify API credentials to `.streamlit/secrets.toml`:
 
    ```toml
    SPOTIFY_CLIENT_ID = "your_spotify_client_id"
    SPOTIFY_CLIENT_SECRET = "your_spotify_client_secret"
    ```
 
-5. Start the app:
+   Keep this file private. Never commit API credentials to GitHub.
+
+4. Start the application:
 
    ```bash
    streamlit run app.py
    ```
 
-Use the Python version and dependency versions configured for the deployed Streamlit application.
+Use the Python and dependency versions configured for the deployed application.
 
-## Spotify API Integration
+## 🔍 Project Workflow
 
-MUSE uses Spotify's Client Credentials flow to obtain an access token and the Spotify Search endpoint to find tracks. Search requests use the Indian market (`market=IN`). Credentials are read from Streamlit Secrets or environment configuration and must never be hard-coded or committed.
+1. Users can search Spotify directly using a song, artist, genre or free-text mood description.
+2. MUSE authenticates with Spotify and retrieves live track search results.
+3. Users can alternatively upload a photo for scene classification.
+4. The predicted scene is mapped to an Urban or Nature vibe.
+5. MUSE uses that vibe, along with any user-provided preference, as a Spotify search query.
+6. Users explore the returned tracks and open their favourites in Spotify.
+7. MUSE can also generate an Instagram-style caption for the uploaded photo.
 
-Spotify links open the corresponding track in Spotify. This project does not provide Spotify Premium playback.
+The `MUSE.ipynb` notebook documents dataset preparation, model training and evaluation, model saving, Spotify API experiments and development work.
 
-## Model and Data Workflow
+## ⚠️ Notes and Limitations
 
-The `MUSE.ipynb` notebook documents dataset preparation, model training, evaluation, saved model generation, Spotify API experiments, and integration experiments for the Streamlit application.
+- Photo classification is limited to the six classes in the Intel Image Classification dataset.
+- Urban/Nature is a rule-based mapping from the predicted scene; it is not a separately trained emotion model.
+- Spotify results and relevance depend on Spotify's catalogue and search service.
+- Spotify links open in Spotify; the app does not stream full tracks itself.
+- Genre and mood models require audio-feature inputs and do not infer audio properties from photographs.
+- Reproducing photo-model training requires the original Intel image dataset, which is not embedded in the CSV files.
 
-1. Load and inspect source datasets.
-2. Clean and prepare genre, mood, and image-label data.
-3. Train and compare machine-learning models for audio genre and mood tasks.
-4. Train the MobileNetV2 photo scene classifier.
-5. Save trained models and processed CSV files.
-6. Connect Spotify search to the interactive application.
-7. Deploy the Streamlit application.
+## 🌙 The MUSE Vibe
 
-## Limitations
+MUSE is for the song you didn't know you needed, the photo that feels like a movie scene, and the track that instantly becomes your new favourite. Search it, feel it, save it to your soundtrack.
 
-- Photo scene labels are limited to the six categories in the Intel Image Classification dataset.
-- Urban/Nature is a rule-based mapping from the six scene labels, not a separately trained mood detector.
-- Spotify search relevance depends on Spotify's catalogue and search results.
-- Spotify API access provides search and links; it does not enable full track playback.
-- Genre and mood models require audio-feature inputs and cannot infer audio genre or mood directly from image pixels.
-- Reproducing photo-model training requires downloading the original Intel image dataset separately.
-
-## Future Improvements
-
-- Expand scene and vibe categories.
-- Improve ranking using richer track metadata and audio descriptors where available.
-- Add more robust multilingual and regional music search.
-- Evaluate recommendations with user feedback.
-- Improve model explainability and document reproducible evaluation results.
-
-## Author
-
-**PB-Prakriti**
-
-Developed as an AI/ML project combining image classification, music discovery, and web application development.
-
----
-
-<p align="center"><b>MUSE — Find the sound of your vibe.</b></p>
+<p align="center">
+  <strong>MUSE ✦ Your moments. Your music. Your mood.</strong>
+</p>
