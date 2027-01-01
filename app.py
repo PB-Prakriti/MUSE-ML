@@ -523,7 +523,10 @@ st.write(
 uploaded_image = st.file_uploader(
     "Choose a photo from your phone gallery 📸",
 
-    type=["jpg", "jpeg", "png", "webp", "heic", "heif"],
+    # Do not filter in the browser: some mobile gallery providers report
+    # missing or incorrect extensions/MIME types for valid camera photos.
+    # Actual image format is validated safely in read_uploaded_image().
+    type=None,
 
     accept_multiple_files=False,
 
