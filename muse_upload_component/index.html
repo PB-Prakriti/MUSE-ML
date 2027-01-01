@@ -38,10 +38,8 @@
       send("streamlit:setComponentValue", {value: null});
       return;
     }
-    if (!file.type.startsWith("image/")) {
-      status.textContent = "That file is not recognised as an image. Try another photo.";
-      return;
-    }
+    // Android content providers may return an empty or generic MIME type
+    // for genuine gallery photos. Let Python validate the actual file bytes.
     status.textContent = "Reading " + file.name + "…";
     // Decode and downsample in the browser before sending bytes through
     // Streamlit's component channel. This avoids huge camera files overwhelming
