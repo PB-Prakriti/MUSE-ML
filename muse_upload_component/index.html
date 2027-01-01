@@ -67,7 +67,7 @@
       };
       reader.readAsDataURL(blob);
     };
-    if (window.createImageBitmap && /^image\\/(jpeg|png|webp)$/i.test(file.type)) {
+    if (window.createImageBitmap && /^image\/(jpeg|png|webp)$/i.test(file.type)) {
       createImageBitmap(file).then(function (bitmap) {
         const maxSide = 1600;
         const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
@@ -79,7 +79,7 @@
         bitmap.close && bitmap.close();
         canvas.toBlob(function (blob) {
           if (blob) {
-            sendBlob(blob, "image/jpeg", file.name.replace(/\\.[^.]+$/, "") + ".jpg");
+            sendBlob(blob, "image/jpeg", file.name.replace(/\.[^.]+$/, "") + ".jpg");
           } else {
             sendBlob(file, file.type, file.name);
           }
