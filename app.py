@@ -246,20 +246,35 @@ preference = st.text_input(
 
 
 # ==========================================
+# DISPLAY UPLOADED PHOTO
+# ==========================================
+
+image = None
+
+if uploaded_image:
+
+    image = Image.open(uploaded_image).convert("RGB")
+
+    st.image(
+        image,
+        caption="Your uploaded moment ✨",
+        width=450
+    )
+
+
+# ==========================================
 # FIND SOUNDTRACK
 # ==========================================
 
 if st.button("Find my soundtrack ✨"):
 
-    if not uploaded_image:
+    if image is None:
 
         st.warning("Please upload a photo first.")
 
     else:
 
         try:
-
-            image = Image.open(uploaded_image)
 
             with st.spinner("Reading your photo's vibe..."):
 
